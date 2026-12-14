@@ -1,0 +1,2221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#070d19" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>TechProtoFabricator v2 // Real-Time Collaborative Sandbox</title>
+<link rel="manifest" href="manifest.json" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg: #060b14;
+    --panel: #0d1626;
+    --panel2: #121f36;
+    --border: rgba(56, 189, 248, 0.22);
+    --cyan: #38bdf8;
+    --cyan-glow: rgba(56, 189, 248, 0.35);
+    --amber: #f59e0b;
+    --green: #10b981;
+    --red: #ef4444;
+    --purple: #a855f7;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100dvh; overflow: hidden;
+    background: var(--bg); color: var(--text); font-family: var(--font);
+    display: flex; flex-direction: column;
+  }
+
+  /* TOP HUD BAR */
+  .topbar {
+    display: flex; align-items: center; gap: 7px; padding: 6px 10px;
+    background: linear-gradient(180deg, #0b1424 0%, #070d19 100%);
+    border-bottom: 1px solid var(--border); flex-shrink: 0; z-index: 50;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .topbar::-webkit-scrollbar { display: none; }
+  .brand {
+    display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13px;
+    letter-spacing: 0.08em; color: var(--cyan); white-space: nowrap; flex-shrink: 0;
+  }
+  .brand-dot {
+    width: 9px; height: 9px; border-radius: 50%; background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan);
+  }
+  .prog-select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 600;
+    outline: none; flex-shrink: 0; width: auto;
+  }
+  .mode-tabs {
+    display: flex; gap: 4px; flex: 1; min-width: max-content; justify-content: center;
+  }
+  .mode-tab {
+    background: rgba(18, 31, 54, 0.7); color: var(--muted);
+    border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 6px;
+    padding: 5px 9px; font-size: 11px; font-weight: 700; cursor: pointer;
+    white-space: nowrap; transition: all 0.15s; position: relative;
+  }
+  .mode-tab:hover { color: var(--text); border-color: var(--cyan); }
+  .mode-tab.active {
+    background: rgba(56, 189, 248, 0.16); color: var(--cyan);
+    border-color: var(--cyan); box-shadow: 0 0 12px rgba(56, 189, 248, 0.22);
+  }
+  .tab-peers {
+    display: inline-flex; gap: 2px; margin-left: 4px; vertical-align: middle;
+  }
+  .tab-peer-dot {
+    width: 7px; height: 7px; border-radius: 50%; display: inline-block;
+    border: 1px solid #060b14;
+  }
+  .btn {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 10px; font-size: 11px; font-weight: 700;
+    cursor: pointer; white-space: nowrap; transition: 0.15s; display: inline-flex;
+    align-items: center; gap: 5px; flex-shrink: 0;
+  }
+  .btn:hover { border-color: var(--cyan); color: #fff; }
+  .btn-primary {
+    background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; color: #fff;
+  }
+  .btn-amber { background: rgba(245,158,11,0.18); border-color: var(--amber); color: #fcd34d; }
+  .btn-green { background: rgba(16,185,129,0.18); border-color: var(--green); color: #6ee7b7; }
+  .btn-red { background: rgba(239,68,68,0.16); border-color: var(--red); color: #fca5a5; }
+  .btn-purple { background: rgba(168,85,247,0.18); border-color: var(--purple); color: #e9d5ff; }
+  .btn-sm { padding: 3px 7px; font-size: 10px; }
+
+  .live-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    border-radius: 99px; font-size: 11px; font-weight: 800; cursor: pointer;
+    border: 1px solid var(--border); background: var(--panel2); color: var(--muted);
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .live-pill.connected {
+    background: rgba(16, 185, 129, 0.18); border-color: var(--green); color: #6ee7b7;
+  }
+  .live-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+  }
+  .live-pill.connected .live-dot {
+    background: var(--green); box-shadow: 0 0 8px var(--green);
+    animation: pulseLive 1.6s infinite;
+  }
+  @keyframes pulseLive { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.25); } }
+
+  /* TOAST NOTIFICATION */
+  .sync-toast {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%) translateY(60px);
+    background: rgba(11, 20, 36, 0.94); border: 1px solid var(--cyan);
+    color: var(--text); padding: 7px 14px; border-radius: 99px;
+    font-size: 11px; font-weight: 700; z-index: 150; pointer-events: none;
+    transition: transform 0.25s ease; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+  }
+  .sync-toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* MAIN STAGE */
+  .stage { flex: 1; position: relative; overflow: hidden; display: flex; }
+  .studio { display: none; width: 100%; height: 100%; position: relative; overflow: hidden; }
+  .studio.active { display: flex; }
+
+  /* FLOATING PANELS */
+  .hud-card {
+    background: rgba(11, 20, 36, 0.9); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+  }
+  .section-title {
+    font-size: 10px; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--cyan); margin-bottom: 6px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  input[type="text"], input[type="number"], textarea, select {
+    background: #070f1d; color: var(--text); border: 1px solid rgba(148,163,184,0.25);
+    border-radius: 6px; padding: 5px 8px; font-size: 12px; font-family: var(--font);
+    outline: none; width: 100%;
+  }
+  input:focus, textarea:focus, select:focus { border-color: var(--cyan); }
+
+  /* ================= MODE 1: 3D LEGO + LABO ================= */
+  #studio-lego { flex-direction: row; }
+  .three-wrap { flex: 1; position: relative; width: 100%; height: 100%; background: radial-gradient(circle at 50% 45%, #0f1e36 0%, #050a12 100%); }
+  .lego-palette {
+    position: absolute; left: 10px; top: 10px; bottom: 10px; width: 215px;
+    overflow-y: auto; z-index: 20; display: flex; flex-direction: column; gap: 8px;
+  }
+  .lego-inspector {
+    position: absolute; right: 10px; top: 10px; width: 215px; z-index: 20;
+    display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 20px); overflow-y: auto;
+  }
+  .piece-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .piece-btn {
+    background: var(--panel2); border: 1px solid rgba(148,163,184,0.2); border-radius: 7px;
+    padding: 7px 6px; color: var(--text); font-size: 10px; font-weight: 700; cursor: pointer;
+    text-align: center; transition: 0.15s;
+  }
+  .piece-btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+  .piece-btn span { display: block; font-size: 16px; margin-bottom: 2px; }
+  .cap-badge {
+    font-family: var(--mono); font-size: 11px; font-weight: 800; padding: 3px 7px;
+    border-radius: 99px; background: rgba(56,189,248,0.18); color: var(--cyan);
+  }
+  .cap-badge.warn { background: rgba(245,158,11,0.25); color: #fcd34d; }
+  .cap-badge.full { background: rgba(239,68,68,0.28); color: #fca5a5; }
+  .nudge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .swatch-row { display: flex; gap: 5px; flex-wrap: wrap; }
+  .swatch {
+    width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25);
+    cursor: pointer;
+  }
+
+  /* ================= MODE 2: UI ARCHI & CODE ================= */
+  #studio-ui { flex-direction: row; }
+  .ui-left {
+    width: 44%; min-width: 290px; display: flex; flex-direction: column;
+    border-right: 1px solid var(--border); background: var(--panel); height: 100%;
+  }
+  .ui-blocks {
+    padding: 8px; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 5px;
+  }
+  .code-tabs { display: flex; gap: 4px; padding: 6px 8px; background: #08101e; border-bottom: 1px solid var(--border); }
+  .code-editor {
+    flex: 1; width: 100%; background: #050a13; color: #7dd3fc; border: none;
+    padding: 10px; font-family: var(--mono); font-size: 12px; line-height: 1.45;
+    resize: none; outline: none;
+  }
+  .ui-right { flex: 1; display: flex; flex-direction: column; background: #070d18; height: 100%; }
+  .ui-preview-bar {
+    padding: 6px 10px; border-bottom: 1px solid var(--border); display: flex;
+    align-items: center; justify-content: space-between; gap: 8px; background: var(--panel);
+  }
+  .preview-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px; overflow: auto; }
+  .device-frame {
+    background: #fff; border: 6px solid #1e293b; border-radius: 22px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.6); transition: all 0.2s;
+    width: 360px; height: 96%; max-height: 680px; overflow: hidden;
+  }
+  .device-frame.tablet { width: 640px; border-radius: 14px; }
+  .device-frame.desktop { width: 100%; height: 100%; max-height: none; border-radius: 8px; border-width: 2px; }
+  .device-frame iframe { width: 100%; height: 100%; border: none; background: #fff; }
+
+  /* ================= MODE 3: 2D/3D + FAB-SCRIPT ================= */
+  #studio-fab { flex-direction: row; }
+  .fab-viewport { flex: 1; position: relative; height: 100%; background: #050b14; overflow: hidden; }
+  .fab-pin-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .callout-pin {
+    position: absolute; transform: translate(-50%, -100%); pointer-events: auto;
+    background: rgba(6, 11, 20, 0.9); border: 1px solid var(--cyan); color: #fff;
+    padding: 3px 7px; border-radius: 6px; font-size: 10px; font-weight: 700;
+    white-space: nowrap; box-shadow: 0 0 10px var(--cyan-glow); cursor: pointer;
+  }
+  .callout-pin::after {
+    content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%);
+    border-left: 5px solid transparent; border-right: 5px solid transparent;
+    border-top: 6px solid var(--cyan);
+  }
+  .fab-sidebar {
+    width: 340px; border-left: 1px solid var(--border); background: var(--panel);
+    display: flex; flex-direction: column; height: 100%; overflow: hidden;
+  }
+  .fab-code {
+    flex: 1; background: #050a13; color: #a7f3d0; font-family: var(--mono);
+    font-size: 12px; padding: 10px; border: none; resize: none; outline: none; line-height: 1.5;
+  }
+  .fab-log {
+    height: 76px; background: #040810; border-top: 1px solid var(--border);
+    padding: 6px 10px; font-family: var(--mono); font-size: 10px; color: var(--muted);
+    overflow-y: auto;
+  }
+
+  /* ================= MODE 4: MIND-MAP & COLLAGE ================= */
+  #studio-collage { flex-direction: row; }
+  .mindmap-pane {
+    width: 38%; min-width: 260px; border-right: 1px solid var(--border);
+    background: var(--panel); display: flex; flex-direction: column; height: 100%;
+  }
+  .mindmap-svg-wrap { flex: 1; position: relative; overflow: hidden; background: #070e1c; }
+  .collage-pane { flex: 1; display: flex; flex-direction: column; height: 100%; background: #1e1812; }
+  .collage-toolbar {
+    padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  }
+  .corkboard {
+    flex: 1; position: relative; overflow: hidden;
+    background-color: #2b2118;
+    background-image: radial-gradient(rgba(255,220,170,0.09) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .cutout-item {
+    position: absolute; cursor: grab; user-select: none; touch-action: none;
+    padding: 6px; border: 2px dashed transparent; transition: border-color 0.1s;
+  }
+  .cutout-item.selected { border-color: var(--cyan); background: rgba(56,189,248,0.08); }
+  .cutout-tape {
+    position: absolute; top: -8px; left: 50%; transform: translateX(-50%) rotate(-3deg);
+    width: 44px; height: 14px; background: rgba(253, 230, 138, 0.55); pointer-events: none;
+  }
+  .cutout-paper {
+    background: #f8fafc; color: #0f172a; padding: 8px; border-radius: 3px;
+    box-shadow: 4px 6px 14px rgba(0,0,0,0.45); text-align: center; min-width: 96px;
+  }
+  .cutout-note {
+    background: #fef08a; color: #1e293b; padding: 10px; width: 135px;
+    box-shadow: 3px 5px 12px rgba(0,0,0,0.4); font-size: 12px; font-weight: 600;
+  }
+
+  /* ================= MODE 5: REELS / SHORTS SKIT ================= */
+  #studio-reels { flex-direction: row; }
+  .reels-stage-col {
+    flex: 1; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; padding: 10px; background: #050912; overflow: hidden;
+  }
+  .phone-916 {
+    aspect-ratio: 9 / 16; height: min(72dvh, 520px); max-width: 92vw;
+    background: #0f172a; border: 6px solid #1e293b; border-radius: 26px;
+    position: relative; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+  }
+  .reel-bg {
+    position: absolute; inset: 0; background-size: cover; background-position: center;
+    display: flex; align-items: center; justify-content: center; font-size: 64px;
+    transform-origin: center;
+  }
+  .reel-bg.anim-zoom { animation: rZoom 4s ease-in-out infinite alternate; }
+  .reel-bg.anim-pan { animation: rPan 4s ease-in-out infinite alternate; }
+  .reel-bg.anim-shake { animation: rShake 0.45s linear infinite; }
+  .reel-bg.anim-pulse { animation: rPulse 1.6s ease-in-out infinite; }
+  @keyframes rZoom { from { transform: scale(1); } to { transform: scale(1.18); } }
+  @keyframes rPan { from { transform: scale(1.15) translateX(-6%); } to { transform: scale(1.15) translateX(6%); } }
+  @keyframes rShake { 0%,100% { transform: translate(0,0); } 25% { transform: translate(-3px,2px); } 75% { transform: translate(3px,-2px); } }
+  @keyframes rPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+
+  .reel-sub {
+    position: absolute; left: 12px; right: 12px; text-align: center;
+    font-weight: 900; font-size: 16px; line-height: 1.25; pointer-events: none;
+    padding: 6px 10px; border-radius: 8px;
+  }
+  .reel-sub.pos-top { top: 24px; }
+  .reel-sub.pos-center { top: 50%; transform: translateY(-50%); }
+  .reel-sub.pos-bottom { bottom: 26px; }
+  .reel-sub.st-classic { color: #fff; text-shadow: 0 2px 8px #000, 0 0 2px #000; }
+  .reel-sub.st-yellow { background: #facc15; color: #0f172a; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+  .reel-sub.st-neon { background: rgba(6,11,20,0.75); color: #38bdf8; border: 1px solid #38bdf8; text-shadow: 0 0 8px #38bdf8; }
+
+  .reel-strip { display: flex; gap: 6px; padding: 8px; margin-top: 8px; max-width: 100%; overflow-x: auto; align-items: center; }
+  .scene-chip {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .scene-chip.active { border-color: var(--cyan); background: rgba(56,189,248,0.2); color: var(--cyan); }
+  .reels-controls {
+    width: 340px; border-left: 1px solid var(--border); background: var(--panel);
+    padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+  }
+
+  /* ================= MODE 6: DRAFT & BOM ================= */
+  #studio-bom { flex-direction: row; }
+  .draft-pane { flex: 1; display: flex; flex-direction: column; background: #071224; height: 100%; }
+  .draft-toolbar {
+    padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  }
+  .draft-canvas-wrap { flex: 1; position: relative; overflow: hidden; }
+  #draftCanvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+  .bom-pane {
+    width: 400px; border-left: 1px solid var(--border); background: var(--panel);
+    display: flex; flex-direction: column; height: 100%; padding: 10px; gap: 8px; overflow-y: auto;
+  }
+  .budget-meter {
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: #081120; display: flex; justify-content: space-between; align-items: center;
+  }
+  table.bom-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  table.bom-table th, table.bom-table td {
+    border-bottom: 1px solid rgba(148,163,184,0.15); padding: 5px 4px; text-align: left;
+  }
+  table.bom-table th { color: var(--cyan); font-size: 10px; text-transform: uppercase; }
+  table.bom-table input { padding: 3px 5px; font-size: 11px; }
+
+  /* COLLAB DRAWER / TEAM CHAT */
+  .collab-drawer {
+    position: fixed; right: 12px; top: 52px; bottom: 12px; width: 330px; max-width: calc(100vw - 24px);
+    background: rgba(11, 20, 36, 0.96); backdrop-filter: blur(14px);
+    border: 1px solid var(--cyan); border-radius: 12px; z-index: 180;
+    display: none; flex-direction: column; overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.75);
+  }
+  .collab-drawer.open { display: flex; }
+  .collab-head {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; background: #081120;
+  }
+  .collab-body { padding: 10px 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+  .peer-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
+    border-radius: 99px; background: var(--panel2); border: 1px solid var(--border);
+    font-size: 11px; font-weight: 700;
+  }
+  .chat-box {
+    flex: 1; min-height: 130px; max-height: 220px; overflow-y: auto;
+    background: #050a13; border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 11px;
+  }
+  .chat-msg { line-height: 1.35; }
+  .chat-sys { color: var(--muted); font-style: italic; font-size: 10px; }
+
+  /* MODAL */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(2, 6, 14, 0.8); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; z-index: 200; padding: 16px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-box {
+    background: var(--panel); border: 1px solid var(--cyan); border-radius: 12px;
+    max-width: 720px; width: 100%; max-height: 88dvh; display: flex; flex-direction: column;
+    overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.7);
+  }
+  .modal-head {
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .modal-body { padding: 14px; overflow-y: auto; flex: 1; font-size: 12px; line-height: 1.55; }
+  .modal-body pre {
+    background: #050a13; padding: 10px; border-radius: 8px; font-family: var(--mono);
+    font-size: 11px; white-space: pre-wrap; color: #bae6fd; border: 1px solid var(--border);
+  }
+
+  /* MOBILE RESPONSIVE */
+  @media (max-width: 820px) {
+    #studio-ui, #studio-fab, #studio-collage, #studio-reels, #studio-bom { flex-direction: column; }
+    .ui-left, .fab-sidebar, .mindmap-pane, .reels-controls, .bom-pane {
+      width: 100%; min-width: 0; height: 46%; border-left: none; border-right: none;
+      border-top: 1px solid var(--border);
+    }
+    .lego-palette, .lego-inspector { width: 168px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- TOP NAVIGATION HUD -->
+<header class="topbar">
+  <div class="brand"><span class="brand-dot"></span>TECHPROTO<span style="color:#fff">FAB</span></div>
+  <select id="programSelect" class="prog-select" title="Engineering Track">
+    <option value="ME">ME · Solar Rice Dryer</option>
+    <option value="CE">CE · Modular Flood Barrier</option>
+    <option value="EE">EE · Solar Battery Monitor</option>
+    <option value="CpE">CpE · Flood-Alert App</option>
+    <option value="ECE">ECE · LoRa Distress Beacon</option>
+    <option value="SE">SE/EnE · Greywater Bio-Filter</option>
+  </select>
+  <nav class="mode-tabs" id="modeTabs">
+    <button class="mode-tab active" data-mode="lego">1. Lego+Labo (35)<span class="tab-peers" id="peers-lego"></span></button>
+    <button class="mode-tab" data-mode="ui">2. UI Archi &amp; Code<span class="tab-peers" id="peers-ui"></span></button>
+    <button class="mode-tab" data-mode="fab">3. 2D/3D + FAB-SCRIPT<span class="tab-peers" id="peers-fab"></span></button>
+    <button class="mode-tab" data-mode="collage">4. Mind-Map &amp; Collage<span class="tab-peers" id="peers-collage"></span></button>
+    <button class="mode-tab" data-mode="reels">5. Reels / Shorts<span class="tab-peers" id="peers-reels"></span></button>
+    <button class="mode-tab" data-mode="bom">6. Draft &amp; BOM<span class="tab-peers" id="peers-bom"></span></button>
+  </nav>
+  <button class="live-pill" id="btnCollabToggle" onclick="toggleCollabDrawer()">
+    <span class="live-dot"></span>
+    <span id="livePillLabel">Live Team Sync</span>
+  </button>
+  <button class="btn btn-primary" id="btnExportMO1">Export MO1</button>
+</header>
+
+<div class="sync-toast" id="syncToast">Synced</div>
+
+<!-- LIVE COLLABORATION DRAWER -->
+<aside class="collab-drawer" id="collabDrawer">
+  <div class="collab-head">
+    <strong style="color:var(--cyan);font-size:12px;">🌐 Real-Time Team Room</strong>
+    <button class="btn btn-sm btn-red" onclick="toggleCollabDrawer()">✕</button>
+  </div>
+  <div class="collab-body">
+    <div id="collabDisconnectedUI" style="display:flex;flex-direction:column;gap:8px;">
+      <div style="font-size:11px;color:var(--muted);">
+        Work together live across phones, tablets &amp; laptops. Every change syncs immediately to teammates in the same room.
+      </div>
+      <div>
+        <label style="font-size:10px;color:var(--muted);">Your Name</label>
+        <input type="text" id="collabNameInput" placeholder="e.g. Ana (ME)" maxlength="20" />
+      </div>
+      <div>
+        <label style="font-size:10px;color:var(--muted);">Team Room Code (Same for all group members)</label>
+        <div style="display:flex;gap:5px;">
+          <input type="text" id="collabRoomInput" placeholder="e.g. ENTECH-T3" style="text-transform:uppercase;font-family:var(--mono);font-weight:700;" maxlength="18" />
+          <button class="btn btn-sm" onclick="generateRoomCode()">Random</button>
+        </div>
+      </div>
+      <button class="btn btn-green" style="justify-content:center;padding:8px;" onclick="joinCollabRoom()">Connect &amp; Sync Live ⚡</button>
+    </div>
+
+    <div id="collabConnectedUI" style="display:none;flex-direction:column;gap:8px;flex:1;">
+      <div style="background:#081120;border:1px solid var(--green);border-radius:8px;padding:8px;display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div style="font-size:10px;color:#6ee7b7;font-weight:800;">CONNECTED ROOM</div>
+          <div id="activeRoomCode" style="font-family:var(--mono);font-size:15px;font-weight:800;color:#fff;">—</div>
+        </div>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-sm btn-primary" onclick="copyInviteLink()">Copy Link</button>
+          <button class="btn btn-sm btn-red" onclick="leaveCollabRoom()">Leave</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title"><span>Online Teammates</span><span id="peerCountTxt">1 online</span></div>
+        <div id="peerList" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:5px;flex:1;">
+        <div class="section-title"><span>Team Chat &amp; Live Feed</span></div>
+        <div class="chat-box" id="chatBox"></div>
+        <div style="display:flex;gap:5px;">
+          <input type="text" id="chatInput" placeholder="Message teammates..." onkeydown="if(event.key==='Enter')sendChat()" />
+          <button class="btn btn-sm btn-primary" onclick="sendChat()">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+      <div class="section-title" style="margin:0;"><span>Project Snapshot (3-Day Backup)</span></div>
+      <div style="display:flex;gap:5px;">
+        <button class="btn btn-sm btn-amber" style="flex:1;justify-content:center;" onclick="exportProjectJson()">Save .JSON</button>
+        <label class="btn btn-sm" style="flex:1;justify-content:center;cursor:pointer;">
+          Load .JSON <input type="file" id="importJsonInput" accept=".json" style="display:none;" />
+        </label>
+        <button class="btn btn-sm btn-purple" onclick="forcePushAllState()" title="Push your current workspace to everyone in the room">Push All</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<main class="stage">
+
+  <!-- ================= 1. 3D LEGO + LABO (35 PIECE CAP) ================= -->
+  <section class="studio active" id="studio-lego">
+    <div class="three-wrap" id="legoCanvasHost"></div>
+
+    <aside class="hud-card lego-palette">
+      <div class="section-title">
+        <span>Parts Kit</span>
+        <span class="cap-badge" id="pieceCapBadge">0 / 35</span>
+      </div>
+      <div style="display:flex;gap:4px;">
+        <button class="btn btn-sm btn-primary" id="tabKitLego" style="flex:1;justify-content:center;">LEGO</button>
+        <button class="btn btn-sm" id="tabKitLabo" style="flex:1;justify-content:center;">Labo Carton</button>
+      </div>
+      <div class="piece-grid" id="pieceGrid"></div>
+      <div class="section-title" style="margin-top:4px;"><span>Quick Preset</span></div>
+      <button class="btn btn-sm btn-amber" id="btnLoadLegoPreset">Load Starter Build</button>
+      <button class="btn btn-sm btn-red" id="btnClearLego">Clear Workspace</button>
+    </aside>
+
+    <aside class="hud-card lego-inspector" id="legoInspector">
+      <div class="section-title"><span>Selected Piece</span><span id="selPieceName" style="color:#fff">None</span></div>
+      <div style="font-size:10px;color:var(--muted);">Tap any 3D block to move, rotate, or recolor. Drag to orbit, pinch/scroll to zoom.</div>
+      <div class="nudge-grid">
+        <button class="btn btn-sm" onclick="nudgeSelected(0,0,-1)">Z -</button>
+        <button class="btn btn-sm" onclick="nudgeSelected(0,1,0)">Y +</button>
+        <button class="btn btn-sm" onclick="nudgeSelected(0,0,1)">Z +</button>
+        <button class="btn btn-sm" onclick="nudgeSelected(-1,0,0)">X -</button>
+        <button class="btn btn-sm" onclick="rotateSelected()">Rot 90°</button>
+        <button class="btn btn-sm" onclick="nudgeSelected(1,0,0)">X +</button>
+        <button class="btn btn-sm" onclick="nudgeSelected(0,-1,0)">Y -</button>
+        <button class="btn btn-sm btn-green" onclick="duplicateSelected()">Copy</button>
+        <button class="btn btn-sm btn-red" onclick="deleteSelected()">Del</button>
+      </div>
+      <div class="section-title" style="margin-top:4px;"><span>Color / Material</span></div>
+      <div class="swatch-row" id="legoSwatches"></div>
+    </aside>
+  </section>
+
+  <!-- ================= 2. UI ARCHI + CODING + MOCK APP ================= -->
+  <section class="studio" id="studio-ui">
+    <div class="ui-left">
+      <div class="ui-blocks">
+        <span style="font-size:10px;font-weight:800;color:var(--cyan);width:100%;">+ ADD UI ARCHITECTURE BLOCKS</span>
+        <button class="btn btn-sm" onclick="addUiBlock('header')">Header</button>
+        <button class="btn btn-sm" onclick="addUiBlock('hero')">Hero Card</button>
+        <button class="btn btn-sm" onclick="addUiBlock('gauge')">Sensor Gauge</button>
+        <button class="btn btn-sm" onclick="addUiBlock('btn')">Action Btn</button>
+        <button class="btn btn-sm" onclick="addUiBlock('alert')">Alert Banner</button>
+        <button class="btn btn-sm" onclick="addUiBlock('form')">Pre-Order Form</button>
+      </div>
+      <div class="code-tabs">
+        <button class="btn btn-sm btn-primary" data-ctab="html" onclick="switchCodeTab('html')">HTML</button>
+        <button class="btn btn-sm" data-ctab="css" onclick="switchCodeTab('css')">CSS</button>
+        <button class="btn btn-sm" data-ctab="js" onclick="switchCodeTab('js')">JS</button>
+        <button class="btn btn-sm btn-green" style="margin-left:auto;" onclick="renderUiPreview(true)">Run &amp; Sync ▶</button>
+      </div>
+      <textarea class="code-editor" id="codeEditor" spellcheck="false"></textarea>
+    </div>
+    <div class="ui-right">
+      <div class="ui-preview-bar">
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-sm btn-primary" onclick="setDeviceSize('mobile')">Mobile</button>
+          <button class="btn btn-sm" onclick="setDeviceSize('tablet')">Tablet</button>
+          <button class="btn btn-sm" onclick="setDeviceSize('desktop')">Desktop</button>
+        </div>
+        <button class="btn btn-sm btn-amber" onclick="downloadMockApp()">Download .HTML</button>
+      </div>
+      <div class="preview-stage">
+        <div class="device-frame" id="deviceFrame">
+          <iframe id="uiPreviewFrame" sandbox="allow-scripts allow-forms allow-modals"></iframe>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 3. 2D/3D PLANNING + FAB-SCRIPT ANIMATION ================= -->
+  <section class="studio" id="studio-fab">
+    <div class="fab-viewport">
+      <div id="fabCanvasHost" style="width:100%;height:100%;"></div>
+      <div class="fab-pin-layer" id="fabPinLayer"></div>
+      <div class="hud-card" style="position:absolute;top:10px;left:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-primary" id="btnFab3D" onclick="setFabView('3d')">3D View</button>
+        <button class="btn btn-sm" id="btnFab2D" onclick="setFabView('2d')">2D Top Plan</button>
+        <button class="btn btn-sm btn-amber" onclick="addFabPin()">+ Label Pin</button>
+        <button class="btn btn-sm" onclick="openManualModal()">FAB-SCRIPT Manual</button>
+      </div>
+    </div>
+    <aside class="fab-sidebar">
+      <div style="padding:8px 10px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+        <span class="section-title" style="margin:0;">FAB-SCRIPT Animation Engine</span>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-sm btn-green" onclick="runFabScript()">Run ▶</button>
+          <button class="btn btn-sm btn-red" onclick="stopFabScript()">Stop ■</button>
+        </div>
+      </div>
+      <div style="padding:6px 10px;border-bottom:1px solid var(--border);font-size:10px;color:var(--muted);">
+        Parts: <code style="color:var(--cyan)">base</code>, <code style="color:var(--cyan)">chamber</code>, <code style="color:var(--cyan)">lid</code>, <code style="color:var(--cyan)">sensor</code>
+      </div>
+      <textarea class="fab-code" id="fabScriptInput" spellcheck="false"># FAB-SCRIPT v1.0 — Solar Dryer Demo
+LOOP 2
+  SELECT lid
+  ROTATE 0 0 35 600
+  COLOR #38bdf8
+  WAIT 400
+  SELECT sensor
+  MOVE 0 0.8 0 500
+  SCALE 1.2 1.2 1.2 400
+  WAIT 300
+  MOVE 0 -0.8 0 500
+  SCALE 1 1 1 400
+  SELECT lid
+  ROTATE 0 0 -35 600
+  COLOR #f59e0b
+  WAIT 300
+END</textarea>
+      <div class="fab-log" id="fabLog">Ready. Press Run ▶ to animate 3D assembly.</div>
+    </aside>
+  </section>
+
+  <!-- ================= 4. MIND-MAP & MAGAZINE CUT-OUT COLLAGE ================= -->
+  <section class="studio" id="studio-collage">
+    <div class="mindmap-pane">
+      <div style="padding:8px 10px;border-bottom:1px solid var(--border);">
+        <div class="section-title"><span>Mind-Map &amp; Attribute Listing</span></div>
+        <div style="display:flex;gap:5px;">
+          <input type="text" id="mmInput" placeholder="Add attribute / feature (e.g. Solar Fan)..." onkeydown="if(event.key==='Enter')addMindNode()" />
+          <button class="btn btn-primary btn-sm" onclick="addMindNode()">+ Add</button>
+        </div>
+        <div style="font-size:10px;color:var(--muted);margin-top:4px;">Click any branch node to pin it as a sticky note on the Cut-Out Board →</div>
+      </div>
+      <div class="mindmap-svg-wrap">
+        <svg id="mindmapSvg" width="100%" height="100%"></svg>
+      </div>
+    </div>
+    <div class="collage-pane">
+      <div class="collage-toolbar">
+        <label class="btn btn-sm btn-primary" style="cursor:pointer;">
+          + Upload Photo <input type="file" id="collageUpload" accept="image/*" style="display:none;" />
+        </label>
+        <button class="btn btn-sm" onclick="addPresetClipping('solar')">☀ Solar Panel</button>
+        <button class="btn btn-sm" onclick="addPresetClipping('sensor')">📡 IoT Sensor</button>
+        <button class="btn btn-sm" onclick="addPresetClipping('valve')">🔧 Pipe/Valve</button>
+        <button class="btn btn-sm" onclick="addPresetClipping('screen')">📱 Phone UI</button>
+        <button class="btn btn-sm" onclick="addPresetClipping('box')">📦 Carton Box</button>
+        <button class="btn btn-sm" onclick="addPresetClipping('battery')">🔋 Battery</button>
+        <button class="btn btn-sm btn-amber" onclick="addStickyNote()">+ Sticky Note</button>
+        <button class="btn btn-sm btn-red" onclick="deleteSelectedCutout()">Delete Selected</button>
+      </div>
+      <div class="corkboard" id="corkboard"></div>
+    </div>
+  </section>
+
+  <!-- ================= 5. REELS / SHORTS STORYBOARD & SKIT ================= -->
+  <section class="studio" id="studio-reels">
+    <div class="reels-stage-col">
+      <div class="phone-916" id="reelPhone">
+        <div class="reel-bg anim-zoom" id="reelBg">☀️</div>
+        <div class="reel-sub pos-bottom st-yellow" id="reelSub">Scene 1: Meet Mang Juan drying palay on the highway...</div>
+      </div>
+      <div class="reel-strip" id="reelStrip"></div>
+      <div style="display:flex;gap:6px;margin-top:4px;">
+        <button class="btn btn-green" id="btnPlayReel" onclick="togglePlayReel()">▶ Play Reel</button>
+        <button class="btn btn-primary" onclick="addReelScene()">+ Add Scene</button>
+        <button class="btn btn-red" onclick="deleteReelScene()">Delete Scene</button>
+      </div>
+    </div>
+    <aside class="reels-controls">
+      <div class="section-title"><span>Scene Editor</span><span id="reelSceneNum">Scene 1</span></div>
+      <label style="font-size:11px;color:var(--muted);">Subtitle / Skit Dialogue</label>
+      <textarea id="reelText" rows="3" oninput="updateCurrentScene()"></textarea>
+
+      <label style="font-size:11px;color:var(--muted);">Upload Scene Image (auto-compressed for live sync)</label>
+      <input type="file" id="reelImgUpload" accept="image/*" />
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div>
+          <label style="font-size:10px;color:var(--muted);">Backdrop / Icon</label>
+          <select id="reelIcon" onchange="updateCurrentScene()">
+            <option value="☀️">☀️ Sun / Farm</option>
+            <option value="🌧️">🌧️ Flood / Rain</option>
+            <option value="📱">📱 App Demo</option>
+            <option value="🛠️">🛠️ Prototype Build</option>
+            <option value="🤝">🤝 User Testing</option>
+            <option value="🚀">🚀 Call to Action</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:10px;color:var(--muted);">Animation</label>
+          <select id="reelAnim" onchange="updateCurrentScene()">
+            <option value="anim-zoom">Ken Burns Zoom</option>
+            <option value="anim-pan">Slow Pan</option>
+            <option value="anim-shake">Action Shake</option>
+            <option value="anim-pulse">Pulse</option>
+            <option value="">Static</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:10px;color:var(--muted);">Subtitle Style</label>
+          <select id="reelStyle" onchange="updateCurrentScene()">
+            <option value="st-yellow">TikTok Yellow Box</option>
+            <option value="st-classic">Classic Outline</option>
+            <option value="st-neon">Cyber Neon</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:10px;color:var(--muted);">Subtitle Position</label>
+          <select id="reelPos" onchange="updateCurrentScene()">
+            <option value="pos-bottom">Bottom</option>
+            <option value="pos-center">Center</option>
+            <option value="pos-top">Top</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label style="font-size:10px;color:var(--muted);">Duration (seconds): <span id="reelDurVal">3</span>s</label>
+        <input type="range" id="reelDur" min="1" max="8" value="3" oninput="updateCurrentScene()" style="width:100%;" />
+      </div>
+
+      <div class="section-title" style="margin-top:4px;"><span>Sound FX (Web Audio Synth)</span></div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+        <select id="reelSfx" onchange="updateCurrentScene()" style="flex:1;">
+          <option value="none">No SFX</option>
+          <option value="pop">Pop</option>
+          <option value="whoosh">Whoosh</option>
+          <option value="ding">Success Ding</option>
+          <option value="alert">Alert Siren</option>
+          <option value="beat">Lo-Fi Beat</option>
+        </select>
+        <button class="btn btn-amber btn-sm" onclick="playSfx(document.getElementById('reelSfx').value)">Test SFX 🔊</button>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ================= 6. GOOD 'OL DRAFT & QUANTIFIED BOM ================= -->
+  <section class="studio" id="studio-bom">
+    <div class="draft-pane">
+      <div class="draft-toolbar">
+        <span style="font-size:10px;font-weight:800;color:var(--cyan);">2D TECHNICAL DRAFT</span>
+        <button class="btn btn-sm btn-primary" data-dtool="line" onclick="setDraftTool('line')">Line</button>
+        <button class="btn btn-sm" data-dtool="rect" onclick="setDraftTool('rect')">Rect</button>
+        <button class="btn btn-sm" data-dtool="circle" onclick="setDraftTool('circle')">Circle</button>
+        <button class="btn btn-sm" data-dtool="dim" onclick="setDraftTool('dim')">Dim (cm)</button>
+        <button class="btn btn-sm" data-dtool="text" onclick="setDraftTool('text')">Label</button>
+        <button class="btn btn-sm" onclick="undoDraft()">Undo</button>
+        <button class="btn btn-sm btn-red" onclick="clearDraft()">Clear</button>
+        <button class="btn btn-sm btn-green" onclick="exportDraftPng()">Save PNG</button>
+      </div>
+      <div class="draft-canvas-wrap">
+        <canvas id="draftCanvas"></canvas>
+      </div>
+    </div>
+    <aside class="bom-pane">
+      <div class="section-title">
+        <span>Quantified Specs &amp; BOM (PHP)</span>
+        <button class="btn btn-sm btn-primary" onclick="addBomRow()">+ Item</button>
+      </div>
+      <div class="budget-meter" id="budgetMeter">
+        <div>
+          <div style="font-size:10px;color:var(--muted);">LOW-FI TARGET: ₱500.00</div>
+          <div style="font-size:16px;font-weight:800;font-family:var(--mono);" id="bomTotalTxt">₱0.00</div>
+        </div>
+        <span class="cap-badge" id="budgetStatus">UNDER BUDGET</span>
+      </div>
+      <table class="bom-table">
+        <thead>
+          <tr><th>Part / Spec</th><th style="width:46px;">Qty</th><th style="width:68px;">Unit ₱</th><th style="width:64px;">Total</th><th style="width:24px;"></th></tr>
+        </thead>
+        <tbody id="bomTbody"></tbody>
+      </table>
+      <div style="display:flex;gap:6px;margin-top:auto;padding-top:8px;">
+        <button class="btn btn-sm btn-green" style="flex:1;justify-content:center;" onclick="exportBomCsv()">Export CSV</button>
+        <button class="btn btn-sm btn-amber" style="flex:1;justify-content:center;" onclick="openMo1Modal()">Copy MO1 Pack</button>
+      </div>
+    </aside>
+  </section>
+
+</main>
+
+<!-- MODAL (MANUAL / MO1 EXPORT) -->
+<div class="modal-bg" id="modalBg">
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong id="modalTitle" style="color:var(--cyan);">Modal</strong>
+      <button class="btn btn-sm btn-red" onclick="closeModal()">Close ✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<script>
+// =========================================================================
+// GLOBAL STATE & COLLABORATION ENGINE (MQTT over WSS — ZERO SETUP)
+// =========================================================================
+const CLIENT_ID = 'tpf_' + Math.random().toString(36).slice(2, 9);
+const AVATAR_COLORS = ['#38bdf8', '#10b981', '#f59e0b', '#a855f7', '#ec4899', '#fb7185', '#2dd4bf'];
+const MY_COLOR = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt'
+];
+
+let mqttClient = null;
+let collabConnected = false;
+let roomCode = '';
+let myName = localStorage.getItem('tpf_name') || '';
+let peers = {}; // clientId -> { name, color, mode, ts }
+let presenceInterval = null;
+let isRemoteUpdate = false;
+let debounceTimers = {};
+let mo1Meta = { teamName: '', risk: '', xyz: '', decision: 'CHANGE — Iterating based on feedback' };
+
+const PROGRAMS = {
+  ME: { name: "Solar Rice Dryer", user: "Smallholder rice farmers (<2 ha)", bom: [
+    { item: "Corrugated Cardboard Sheet", qty: 4, price: 35 },
+    { item: "Clear Acetate / Plastic Film", qty: 2, price: 45 },
+    { item: "Masking Tape & Glue Stick", qty: 2, price: 40 },
+    { item: "Mini 5V DC Fan (Bench Test)", qty: 1, price: 120 }
+  ]},
+  CE: { name: "Modular Flood Barrier", user: "Low-lying barangay homeowners", bom: [
+    { item: "1:10 Balsa / Foamboard Strips", qty: 5, price: 45 },
+    { item: "Rubber Weatherstrip Gasket", qty: 1, price: 95 },
+    { item: "Hot Glue & Cutter Blades", qty: 1, price: 60 }
+  ]},
+  EE: { name: "Solar Battery Monitor", user: "Off-grid sari-sari store owners", bom: [
+    { item: "Cardboard Meter Mockup Face", qty: 2, price: 25 },
+    { item: "Breadboard + Jumper Wires", qty: 1, price: 150 },
+    { item: "Voltage Sensor Module", qty: 1, price: 110 }
+  ]},
+  CpE: { name: "Flood-Alert App", user: "Commuters & barangay tanods", bom: [
+    { item: "Index Cards (Paper Screens)", qty: 2, price: 35 },
+    { item: "Prepaid SMS Load (Wizard of Oz)", qty: 1, price: 100 }
+  ]},
+  ECE: { name: "LoRa Distress Beacon", user: "Coastal fishermen & rescuers", bom: [
+    { item: "Foam Shell + Push Button", qty: 1, price: 60 },
+    { item: "ESP32 / LoRa Dev Module", qty: 1, price: 320 }
+  ]},
+  SE: { name: "Gravity Greywater Bio-Filter", user: "Urban households & dorms", bom: [
+    { item: "Recycled 6L PET Container", qty: 2, price: 20 },
+    { item: "Gravel, Sand & Activated Carbon", qty: 1, price: 180 },
+    { item: "PVC Elbow & Mesh Screen", qty: 2, price: 55 }
+  ]}
+};
+
+let currentMode = 'lego';
+let currentProg = 'ME';
+
+function showToast(msg) {
+  const el = document.getElementById('syncToast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function topicBase() {
+  return `techprotofab/v2/room/${roomCode}`;
+}
+
+function toggleCollabDrawer() {
+  document.getElementById('collabDrawer').classList.toggle('open');
+}
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = 'TPF-';
+  for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  document.getElementById('collabRoomInput').value = code;
+}
+
+function joinCollabRoom(brokerIdx = 0) {
+  const nameVal = document.getElementById('collabNameInput').value.trim();
+  const roomVal = document.getElementById('collabRoomInput').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!nameVal) return alert('Please enter your name first.');
+  if (!roomVal || roomVal.length < 3) return alert('Please enter a Team Room Code (at least 3 characters).');
+  if (typeof mqtt === 'undefined') return alert('Live sync library is still loading or you are offline.');
+
+  myName = nameVal;
+  roomCode = roomVal;
+  localStorage.setItem('tpf_name', myName);
+  localStorage.setItem('tpf_last_room', roomCode);
+
+  if (mqttClient) { try { mqttClient.end(true); } catch (e) {} }
+  document.getElementById('livePillLabel').textContent = 'Connecting...';
+
+  const url = BROKERS[brokerIdx] || BROKERS[0];
+  mqttClient = mqtt.connect(url, {
+    clientId: CLIENT_ID + '_' + Date.now().toString(36),
+    clean: true,
+    connectTimeout: 7000,
+    reconnectPeriod: 3000
+  });
+
+  mqttClient.on('connect', () => {
+    collabConnected = true;
+    document.getElementById('btnCollabToggle').classList.add('connected');
+    document.getElementById('collabDisconnectedUI').style.display = 'none';
+    document.getElementById('collabConnectedUI').style.display = 'flex';
+    document.getElementById('activeRoomCode').textContent = roomCode;
+
+    mqttClient.subscribe(`${topicBase()}/#`);
+    broadcastPresence();
+    clearInterval(presenceInterval);
+    presenceInterval = setInterval(broadcastPresence, 5000);
+
+    addChatSystem(`Connected to room ${roomCode} as ${myName}`);
+    showToast(`Live Sync Active: ${roomCode}`);
+    updatePeerUI();
+  });
+
+  mqttClient.on('error', () => {
+    if (!collabConnected && brokerIdx + 1 < BROKERS.length) {
+      mqttClient.end(true);
+      joinCollabRoom(brokerIdx + 1);
+    }
+  });
+
+  mqttClient.on('message', (topic, message) => {
+    try {
+      const payload = JSON.parse(message.toString());
+      if (payload.senderId === CLIENT_ID) return;
+      const sub = topic.replace(topicBase() + '/', '');
+      if (sub.startsWith('presence/')) {
+        peers[payload.senderId] = { name: payload.name, color: payload.color, mode: payload.mode, ts: Date.now() };
+        updatePeerUI();
+      } else if (sub === 'chat') {
+        addChatMessage(payload.name, payload.color, payload.text);
+      } else if (sub.startsWith('state/')) {
+        const channel = sub.split('/')[1];
+        applyRemoteState(channel, payload.data, payload.senderName);
+      }
+    } catch (e) {}
+  });
+}
+
+function leaveCollabRoom() {
+  if (mqttClient) {
+    try { mqttClient.end(true); } catch (e) {}
+    mqttClient = null;
+  }
+  collabConnected = false;
+  clearInterval(presenceInterval);
+  peers = {};
+  document.getElementById('btnCollabToggle').classList.remove('connected');
+  document.getElementById('livePillLabel').textContent = 'Live Team Sync';
+  document.getElementById('collabDisconnectedUI').style.display = 'flex';
+  document.getElementById('collabConnectedUI').style.display = 'none';
+  updatePeerUI();
+  showToast('Disconnected from room');
+}
+
+function broadcastPresence() {
+  if (!collabConnected || !mqttClient) return;
+  mqttClient.publish(`${topicBase()}/presence/${CLIENT_ID}`, JSON.stringify({
+    senderId: CLIENT_ID, name: myName, color: MY_COLOR, mode: currentMode, ts: Date.now()
+  }));
+}
+
+function updatePeerUI() {
+  const now = Date.now();
+  Object.keys(peers).forEach(id => { if (now - peers[id].ts > 15000) delete peers[id]; });
+  const list = document.getElementById('peerList');
+  list.innerHTML = '';
+  const all = collabConnected ? [{ name: myName + ' (You)', color: MY_COLOR, mode: currentMode }, ...Object.values(peers)] : [];
+  if (collabConnected) {
+    document.getElementById('livePillLabel').textContent = `LIVE (${all.length})`;
+    document.getElementById('peerCountTxt').textContent = `${all.length} online`;
+  }
+  const modeNames = { lego:'Lego', ui:'UI', fab:'3D/FAB', collage:'Collage', reels:'Reels', bom:'BOM' };
+  const byMode = { lego:[], ui:[], fab:[], collage:[], reels:[], bom:[] };
+  all.forEach(p => {
+    const chip = document.createElement('span');
+    chip.className = 'peer-chip';
+    chip.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:${p.color};display:inline-block;"></span>${escapeHtml(p.name)} <span style="color:var(--muted);font-size:9px;">· ${modeNames[p.mode]||p.mode}</span>`;
+    list.appendChild(chip);
+    if (byMode[p.mode]) byMode[p.mode].push(p);
+  });
+  Object.keys(byMode).forEach(m => {
+    const holder = document.getElementById('peers-' + m);
+    if (!holder) return;
+    holder.innerHTML = byMode[m].map(p => `<span class="tab-peer-dot" style="background:${p.color}" title="${escapeHtml(p.name)}"></span>`).join('');
+  });
+}
+
+function publishState(channel, data, debounceMs = 150) {
+  saveLocalProject();
+  if (isRemoteUpdate || !collabConnected || !mqttClient) return;
+  clearTimeout(debounceTimers[channel]);
+  debounceTimers[channel] = setTimeout(() => {
+    if (!collabConnected || !mqttClient) return;
+    mqttClient.publish(`${topicBase()}/state/${channel}`, JSON.stringify({
+      senderId: CLIENT_ID,
+      senderName: myName,
+      ts: Date.now(),
+      data
+    }), { retain: true, qos: 0 });
+  }, debounceMs);
+}
+
+function forcePushAllState() {
+  if (!collabConnected) return alert('Connect to a Team Room first.');
+  publishState('lego', serializeLego(), 0);
+  publishState('ui', codeState, 50);
+  publishState('fab', { script: document.getElementById('fabScriptInput').value, pins: fabPins }, 100);
+  publishState('collage', { mm: mmData, items: cutoutItems }, 150);
+  publishState('reels', reelScenes, 200);
+  publishState('bom', { prog: currentProg, shapes: draftShapes, bom: bomItems, mo1: mo1Meta }, 250);
+  addChatSystem('Pushed full workspace snapshot to room.');
+  showToast('Full workspace pushed to team!');
+}
+
+function applyRemoteState(channel, data, senderName) {
+  isRemoteUpdate = true;
+  try {
+    if (channel === 'lego' && Array.isArray(data)) {
+      deserializeLego(data);
+    } else if (channel === 'ui' && data) {
+      codeState = { html: data.html || '', css: data.css || '', js: data.js || '' };
+      codeEditorEl.value = codeState[activeCodeTab];
+      renderUiPreview(false);
+    } else if (channel === 'fab' && data) {
+      if (typeof data.script === 'string') document.getElementById('fabScriptInput').value = data.script;
+      if (Array.isArray(data.pins)) { fabPins = data.pins; document.getElementById('fabPinLayer').innerHTML = ''; }
+    } else if (channel === 'collage' && data) {
+      if (data.mm) { mmData = data.mm; renderMindMap(); }
+      if (Array.isArray(data.items)) { cutoutItems = data.items; renderCorkboard(); }
+    } else if (channel === 'reels' && Array.isArray(data) && data.length) {
+      reelScenes = data;
+      curSceneIdx = Math.min(curSceneIdx, reelScenes.length - 1);
+      loadSceneToUI();
+    } else if (channel === 'bom' && data) {
+      if (data.prog && PROGRAMS[data.prog]) {
+        currentProg = data.prog;
+        document.getElementById('programSelect').value = currentProg;
+      }
+      if (Array.isArray(data.shapes)) { draftShapes = data.shapes; redrawDraft(); }
+      if (Array.isArray(data.bom)) { bomItems = data.bom; renderBom(); }
+      if (data.mo1) mo1Meta = data.mo1;
+    }
+    saveLocalProject();
+    showToast(`${senderName || 'Teammate'} updated ${channel.toUpperCase()}`);
+  } finally {
+    isRemoteUpdate = false;
+  }
+}
+
+function sendChat() {
+  const inp = document.getElementById('chatInput');
+  const txt = inp.value.trim();
+  if (!txt || !collabConnected) return;
+  inp.value = '';
+  addChatMessage(myName, MY_COLOR, txt);
+  mqttClient.publish(`${topicBase()}/chat`, JSON.stringify({
+    senderId: CLIENT_ID, name: myName, color: MY_COLOR, text: txt
+  }));
+}
+
+function addChatMessage(name, color, text) {
+  const box = document.getElementById('chatBox');
+  const d = document.createElement('div');
+  d.className = 'chat-msg';
+  d.innerHTML = `<strong style="color:${color}">${escapeHtml(name)}:</strong> ${escapeHtml(text)}`;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+function addChatSystem(text) {
+  const box = document.getElementById('chatBox');
+  const d = document.createElement('div');
+  d.className = 'chat-sys';
+  d.textContent = '• ' + text;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+function copyInviteLink() {
+  const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(roomCode)}`;
+  navigator.clipboard.writeText(url).then(() => showToast('Invite link copied! Share in GC.'));
+}
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+// Local Backup & JSON Snapshot
+function getFullProjectObj() {
+  return {
+    version: 2,
+    prog: currentProg,
+    lego: serializeLego(),
+    ui: codeState,
+    fab: { script: document.getElementById('fabScriptInput').value, pins: fabPins },
+    collage: { mm: mmData, items: cutoutItems },
+    reels: reelScenes,
+    bom: { shapes: draftShapes, items: bomItems },
+    mo1: mo1Meta
+  };
+}
+function saveLocalProject() {
+  try { localStorage.setItem('tpf_v2_project', JSON.stringify(getFullProjectObj())); } catch (e) {}
+}
+function loadFullProjectObj(obj) {
+  if (!obj) return;
+  isRemoteUpdate = true;
+  try {
+    if (obj.prog && PROGRAMS[obj.prog]) { currentProg = obj.prog; document.getElementById('programSelect').value = currentProg; }
+    if (Array.isArray(obj.lego)) deserializeLego(obj.lego);
+    if (obj.ui) { codeState = obj.ui; codeEditorEl.value = codeState[activeCodeTab]; renderUiPreview(false); }
+    if (obj.fab) {
+      if (obj.fab.script) document.getElementById('fabScriptInput').value = obj.fab.script;
+      if (Array.isArray(obj.fab.pins)) { fabPins = obj.fab.pins; document.getElementById('fabPinLayer').innerHTML = ''; }
+    }
+    if (obj.collage) {
+      if (obj.collage.mm) { mmData = obj.collage.mm; renderMindMap(); }
+      if (Array.isArray(obj.collage.items)) { cutoutItems = obj.collage.items; renderCorkboard(); }
+    }
+    if (Array.isArray(obj.reels) && obj.reels.length) { reelScenes = obj.reels; curSceneIdx = 0; loadSceneToUI(); }
+    if (obj.bom) {
+      if (Array.isArray(obj.bom.shapes)) { draftShapes = obj.bom.shapes; redrawDraft(); }
+      if (Array.isArray(obj.bom.items)) { bomItems = obj.bom.items; renderBom(); }
+    }
+    if (obj.mo1) mo1Meta = obj.mo1;
+  } finally {
+    isRemoteUpdate = false;
+  }
+}
+function exportProjectJson() {
+  downloadFile(`TechProto_${roomCode || currentProg}.json`, JSON.stringify(getFullProjectObj(), null, 2), 'application/json');
+}
+document.getElementById('importJsonInput').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      loadFullProjectObj(JSON.parse(r.result));
+      if (collabConnected) forcePushAllState();
+      showToast('Project snapshot loaded!');
+    } catch (err) { alert('Invalid JSON project file.'); }
+  };
+  r.readAsText(f);
+});
+
+// Image Compression Helper (keeps live sync fast across mobile data)
+function compressImageFile(file, maxDim, callback) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      callback(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// Navigation
+document.querySelectorAll('.mode-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.studio').forEach(s => s.classList.remove('active'));
+    btn.classList.add('active');
+    currentMode = btn.dataset.mode;
+    document.getElementById('studio-' + currentMode).classList.add('active');
+    broadcastPresence();
+    updatePeerUI();
+    setTimeout(() => {
+      if (currentMode === 'lego' && legoResize) legoResize();
+      if (currentMode === 'fab' && fabResize) fabResize();
+      if (currentMode === 'bom') resizeDraftCanvas();
+      if (currentMode === 'collage') renderMindMap();
+    }, 60);
+  });
+});
+
+document.getElementById('programSelect').addEventListener('change', (e) => {
+  currentProg = e.target.value;
+  loadProgramDefaults();
+  publishState('bom', { prog: currentProg, shapes: draftShapes, bom: bomItems, mo1: mo1Meta });
+  publishState('collage', { mm: mmData, items: cutoutItems });
+});
+
+function loadProgramDefaults() {
+  const p = PROGRAMS[currentProg];
+  bomItems = p.bom.map(x => ({ ...x }));
+  renderBom();
+  mmData.root = p.name;
+  renderMindMap();
+}
+
+// =========================================================================
+// MODE 1: 3D LEGO + NINTENDO LABO (35-PIECE CAP)
+// =========================================================================
+const MAX_PIECES = 35;
+let legoScene, legoCamera, legoRenderer, legoControls, legoResize;
+let legoPieces = [];
+let selectedLego = null;
+let activeKit = 'lego';
+
+const LEGO_CATALOG = [
+  { id: 'b2x4', label: 'Brick 2×4', icon: '🧱', w: 4, h: 1.2, d: 2, studs: [4,2], color: '#ef4444' },
+  { id: 'b2x2', label: 'Brick 2×2', icon: '🟥', w: 2, h: 1.2, d: 2, studs: [2,2], color: '#3b82f6' },
+  { id: 'b1x4', label: 'Beam 1×4', icon: '➖', w: 4, h: 1.2, d: 1, studs: [4,1], color: '#eab308' },
+  { id: 'plate', label: 'Base 4×4', icon: '🟩', w: 4, h: 0.4, d: 4, studs: [4,4], color: '#10b981' },
+  { id: 'cyl', label: 'Wheel/Cyl', icon: '🛞', cyl: true, r: 0.9, h: 1.2, color: '#64748b' },
+  { id: 'slope', label: 'Tech Cap', icon: '🔺', w: 2, h: 1.0, d: 2, studs: [1,1], color: '#38bdf8' }
+];
+const LABO_CATALOG = [
+  { id: 'sheet', label: 'Carton Sheet', icon: '📦', w: 5, h: 0.25, d: 4, labo: true, color: '#c49a6c' },
+  { id: 'wall', label: 'Folded Wall', icon: '🚪', w: 4, h: 3.0, d: 0.25, labo: true, color: '#b88b5a' },
+  { id: 'hinge', label: 'Hinge Flap', icon: '📐', w: 3, h: 0.25, d: 2, labo: true, color: '#d4a97d' },
+  { id: 'tube', label: 'Carton Tube', icon: '🧻', cyl: true, r: 0.8, h: 3.0, labo: true, color: '#b08252' },
+  { id: 'handle', label: 'Grip Handle', icon: '🕹️', w: 1, h: 2.5, d: 1, labo: true, color: '#a87948' },
+  { id: 'rubber', label: 'Band Anchor', icon: '🟠', w: 1.2, h: 0.6, d: 1.2, labo: true, color: '#f97316' }
+];
+
+function serializeLego() {
+  return legoPieces.map(g => ({
+    spec: g.userData.spec,
+    pos: [g.position.x, g.position.y, g.position.z],
+    ry: g.rotation.y
+  }));
+}
+function deserializeLego(arr) {
+  if (!legoScene) return;
+  legoPieces.forEach(p => legoScene.remove(p));
+  legoPieces = [];
+  selectedLego = null;
+  arr.slice(0, MAX_PIECES).forEach(item => {
+    const g = spawnLegoPiece(item.spec, item.pos, true);
+    if (g && typeof item.ry === 'number') g.rotation.y = item.ry;
+  });
+  updatePieceCap();
+}
+function syncLego() { publishState('lego', serializeLego(), 100); }
+
+function initLegoStudio() {
+  const host = document.getElementById('legoCanvasHost');
+  if (typeof THREE === 'undefined') {
+    host.innerHTML = '<div style="padding:30px;color:#fca5a5;">Three.js CDN requires internet connection on first load.</div>';
+    return;
+  }
+  legoScene = new THREE.Scene();
+  legoCamera = new THREE.PerspectiveCamera(45, host.clientWidth / host.clientHeight, 0.1, 200);
+  legoCamera.position.set(11, 10, 12);
+
+  legoRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  legoRenderer.setSize(host.clientWidth, host.clientHeight);
+  legoRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  host.appendChild(legoRenderer.domElement);
+
+  legoControls = new THREE.OrbitControls(legoCamera, legoRenderer.domElement);
+  legoControls.enableDamping = true;
+
+  legoScene.add(new THREE.AmbientLight(0xffffff, 0.65));
+  const dir = new THREE.DirectionalLight(0xffffff, 0.85);
+  dir.position.set(12, 20, 10);
+  legoScene.add(dir);
+
+  legoScene.add(new THREE.GridHelper(24, 24, 0x38bdf8, 0x1e293b));
+
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
+  legoRenderer.domElement.addEventListener('pointerdown', (e) => {
+    const rect = legoRenderer.domElement.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(mouse, legoCamera);
+    const hits = raycaster.intersectObjects(legoPieces, true);
+    if (hits.length > 0) {
+      let obj = hits[0].object;
+      while (obj.parent && obj.parent !== legoScene) obj = obj.parent;
+      selectLegoPiece(obj);
+    }
+  });
+
+  legoResize = () => {
+    if (!host.clientWidth || !host.clientHeight) return;
+    legoCamera.aspect = host.clientWidth / host.clientHeight;
+    legoCamera.updateProjectionMatrix();
+    legoRenderer.setSize(host.clientWidth, host.clientHeight);
+  };
+  window.addEventListener('resize', legoResize);
+
+  (function animate() {
+    requestAnimationFrame(animate);
+    if (currentMode === 'lego') {
+      legoControls.update();
+      legoRenderer.render(legoScene, legoCamera);
+    }
+  })();
+
+  renderPieceCatalog();
+  renderLegoSwatches();
+}
+
+function renderPieceCatalog() {
+  const list = activeKit === 'lego' ? LEGO_CATALOG : LABO_CATALOG;
+  const grid = document.getElementById('pieceGrid');
+  grid.innerHTML = '';
+  list.forEach(item => {
+    const b = document.createElement('button');
+    b.className = 'piece-btn';
+    b.innerHTML = `<span>${item.icon}</span>${item.label}`;
+    b.onclick = () => spawnLegoPiece(item);
+    grid.appendChild(b);
+  });
+}
+
+document.getElementById('tabKitLego').onclick = () => {
+  activeKit = 'lego';
+  document.getElementById('tabKitLego').classList.add('btn-primary');
+  document.getElementById('tabKitLabo').classList.remove('btn-primary');
+  renderPieceCatalog();
+};
+document.getElementById('tabKitLabo').onclick = () => {
+  activeKit = 'labo';
+  document.getElementById('tabKitLabo').classList.add('btn-primary');
+  document.getElementById('tabKitLego').classList.remove('btn-primary');
+  renderPieceCatalog();
+};
+
+function spawnLegoPiece(spec, pos = null, silent = false) {
+  if (legoPieces.length >= MAX_PIECES) {
+    if (!silent) alert('35-piece limit reached! Remove or simplify a piece to keep your prototype lean.');
+    return null;
+  }
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: spec.color,
+    roughness: spec.labo ? 0.92 : 0.32,
+    metalness: spec.labo ? 0.02 : 0.1
+  });
+
+  if (spec.cyl) {
+    group.add(new THREE.Mesh(new THREE.CylinderGeometry(spec.r, spec.r, spec.h, 24), mat));
+    group.userData.baseH = spec.h;
+  } else {
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(spec.w, spec.h, spec.d), mat));
+    if (spec.studs) {
+      const [sx, sz] = spec.studs;
+      const studGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.22, 14);
+      for (let ix = 0; ix < sx; ix++) {
+        for (let iz = 0; iz < sz; iz++) {
+          const st = new THREE.Mesh(studGeo, mat);
+          st.position.set(ix - (sx - 1) / 2, spec.h / 2 + 0.11, iz - (sz - 1) / 2);
+          group.add(st);
+        }
+      }
+    }
+    group.userData.baseH = spec.h;
+  }
+
+  group.userData.spec = { ...spec };
+  group.userData.mat = mat;
+  if (pos) group.position.set(pos[0], pos[1], pos[2]);
+  else group.position.set(0, group.userData.baseH / 2 + (legoPieces.length % 4) * 0.6, 0);
+
+  legoScene.add(group);
+  legoPieces.push(group);
+  if (!silent) {
+    selectLegoPiece(group);
+    updatePieceCap();
+    syncLego();
+  }
+  return group;
+}
+
+function selectLegoPiece(obj) {
+  if (selectedLego && selectedLego.userData.mat) selectedLego.userData.mat.emissive.setHex(0x000000);
+  selectedLego = obj;
+  if (selectedLego && selectedLego.userData.mat) {
+    selectedLego.userData.mat.emissive.setHex(0x164e63);
+    document.getElementById('selPieceName').textContent = selectedLego.userData.spec.label;
+  } else {
+    document.getElementById('selPieceName').textContent = 'None';
+  }
+}
+
+function nudgeSelected(dx, dy, dz) {
+  if (!selectedLego) return;
+  selectedLego.position.x = Math.round((selectedLego.position.x + dx) * 2) / 2;
+  selectedLego.position.y = Math.max(selectedLego.userData.baseH / 2, selectedLego.position.y + dy * 0.6);
+  selectedLego.position.z = Math.round((selectedLego.position.z + dz) * 2) / 2;
+  syncLego();
+}
+function rotateSelected() {
+  if (!selectedLego) return;
+  selectedLego.rotation.y += Math.PI / 2;
+  syncLego();
+}
+function duplicateSelected() {
+  if (!selectedLego) return;
+  const p = selectedLego.position;
+  spawnLegoPiece(selectedLego.userData.spec, [p.x + 1, p.y, p.z + 1]);
+}
+function deleteSelected() {
+  if (!selectedLego) return;
+  legoScene.remove(selectedLego);
+  legoPieces = legoPieces.filter(p => p !== selectedLego);
+  selectLegoPiece(legoPieces[legoPieces.length - 1] || null);
+  updatePieceCap();
+  syncLego();
+}
+function updatePieceCap() {
+  const badge = document.getElementById('pieceCapBadge');
+  badge.textContent = `${legoPieces.length} / ${MAX_PIECES}`;
+  badge.className = 'cap-badge' + (legoPieces.length >= MAX_PIECES ? ' full' : legoPieces.length >= 28 ? ' warn' : '');
+}
+function renderLegoSwatches() {
+  const colors = ['#c49a6c', '#ef4444', '#3b82f6', '#eab308', '#10b981', '#38bdf8', '#f97316', '#e2e8f0', '#334155'];
+  const row = document.getElementById('legoSwatches');
+  row.innerHTML = '';
+  colors.forEach(c => {
+    const s = document.createElement('div');
+    s.className = 'swatch';
+    s.style.background = c;
+    s.onclick = () => {
+      if (selectedLego) {
+        selectedLego.userData.mat.color.set(c);
+        selectedLego.userData.spec.color = c;
+        syncLego();
+      }
+    };
+    row.appendChild(s);
+  });
+}
+function clearLego(silent = false) {
+  legoPieces.forEach(p => legoScene.remove(p));
+  legoPieces = [];
+  selectLegoPiece(null);
+  updatePieceCap();
+  if (!silent) syncLego();
+}
+function loadLegoPreset(silent = false) {
+  clearLego(true);
+  spawnLegoPiece(LABO_CATALOG[0], [0, 0.125, 0], true);
+  spawnLegoPiece(LABO_CATALOG[1], [0, 1.6, -1.9], true);
+  spawnLegoPiece(LEGO_CATALOG[0], [-1, 0.85, 0.5], true);
+  spawnLegoPiece(LEGO_CATALOG[1], [1.5, 0.85, 0.5], true);
+  spawnLegoPiece(LEGO_CATALOG[5], [1.5, 1.95, 0.5], true);
+  updatePieceCap();
+  if (!silent) syncLego();
+}
+document.getElementById('btnLoadLegoPreset').onclick = () => loadLegoPreset(false);
+document.getElementById('btnClearLego').onclick = () => clearLego(false);
+
+// =========================================================================
+// MODE 2: UI ARCHI + CODING + MOCK APP
+// =========================================================================
+let codeState = {
+  html: `<div class="app-header">
+  <h3>⚡ TechProto MVP</h3>
+  <span class="badge">LIVE PRETOTYPE</span>
+</div>
+<div class="card">
+  <h4>Solar Dryer Slot Reservation</h4>
+  <p>Reserve a clean, rain-safe drying tray in your barangay for ₱50/sack.</p>
+  <button class="cta" onclick="reserve()">Reserve Slot (₱50 Deposit)</button>
+  <p id="status" style="margin-top:8px;font-weight:700;color:#0284c7;"></p>
+</div>`,
+  css: `body { font-family: system-ui, sans-serif; margin: 0; background: #f1f5f9; color: #0f172a; }
+.app-header { background: #0f172a; color: #38bdf8; padding: 14px; display: flex; justify-content: space-between; align-items: center; }
+.badge { background: #10b981; color: #fff; font-size: 10px; padding: 3px 7px; border-radius: 99px; font-weight: 700; }
+.card { background: #fff; margin: 12px; padding: 14px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+.cta { width: 100%; background: #0284c7; color: #fff; border: none; padding: 12px; border-radius: 8px; font-weight: 700; cursor: pointer; }`,
+  js: `let count = 0;
+function reserve() {
+  count++;
+  document.getElementById('status').textContent = '✅ Pre-order #' + count + ' logged! (Fake Door Pretotype — No real charge)';
+}`
+};
+let activeCodeTab = 'html';
+const codeEditorEl = document.getElementById('codeEditor');
+codeEditorEl.value = codeState.html;
+codeEditorEl.addEventListener('input', () => {
+  codeState[activeCodeTab] = codeEditorEl.value;
+  publishState('ui', codeState, 450);
+});
+
+function switchCodeTab(tab) {
+  codeState[activeCodeTab] = codeEditorEl.value;
+  activeCodeTab = tab;
+  codeEditorEl.value = codeState[tab];
+  document.querySelectorAll('[data-ctab]').forEach(b => b.classList.toggle('btn-primary', b.dataset.ctab === tab));
+}
+function addUiBlock(type) {
+  const blocks = {
+    header: `\n<div class="app-header"><h3>📱 App Title</h3><span class="badge">v1</span></div>`,
+    hero: `\n<div class="card"><h4>Value Proposition</h4><p>Explain your core benefit in one clear line.</p></div>`,
+    gauge: `\n<div class="card"><strong>🌡️ Live Sensor Reading</strong><div style="font-size:26px;font-weight:800;color:#0284c7;">42.5 °C</div></div>`,
+    btn: `\n<div class="card"><button class="cta" onclick="alert('Action triggered!')">Primary Action</button></div>`,
+    alert: `\n<div class="card" style="background:#fef2f2;border-left:4px solid #ef4444;color:#991b1b;">⚠️ <strong>Alert:</strong> Threshold exceeded!</div>`,
+    form: `\n<div class="card"><h4>Pre-Order Sign-Up</h4><input placeholder="Name / Mobile" style="width:100%;padding:8px;margin-bottom:8px;box-sizing:border-box;"/><button class="cta" onclick="alert('Lead captured!')">Join Waitlist</button></div>`
+  };
+  codeState.html += blocks[type] || '';
+  if (activeCodeTab === 'html') codeEditorEl.value = codeState.html;
+  renderUiPreview(true);
+}
+function renderUiPreview(shouldSync = false) {
+  codeState[activeCodeTab] = codeEditorEl.value;
+  const full = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${codeState.css}</style></head><body>${codeState.html}<script>${codeState.js}<\/script></body></html>`;
+  document.getElementById('uiPreviewFrame').srcdoc = full;
+  if (shouldSync) publishState('ui', codeState, 100);
+}
+function setDeviceSize(mode) {
+  document.getElementById('deviceFrame').className = 'device-frame' + (mode === 'mobile' ? '' : ' ' + mode);
+}
+function downloadMockApp() {
+  const full = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mock App</title><style>${codeState.css}</style></head><body>${codeState.html}<script>${codeState.js}<\/script></body></html>`;
+  downloadFile('mock_app_prototype.html', full, 'text/html');
+}
+
+// =========================================================================
+// MODE 3: 2D/3D PLANNING + FAB-SCRIPT ANIMATION ENGINE
+// =========================================================================
+let fabScene, fabCam3D, fabCam2D, fabActiveCam, fabRenderer, fabControls, fabResize;
+let fabParts = {};
+let fabPins = [
+  { part: 'base', label: 'A. Insulated Base Frame' },
+  { part: 'chamber', label: 'B. Drying / Filter Chamber' },
+  { part: 'lid', label: 'C. Hinged Solar Lid' },
+  { part: 'sensor', label: 'D. IoT Sensor Module' }
+];
+let fabRunning = false;
+
+document.getElementById('fabScriptInput').addEventListener('input', () => {
+  publishState('fab', { script: document.getElementById('fabScriptInput').value, pins: fabPins }, 450);
+});
+
+function initFabStudio() {
+  const host = document.getElementById('fabCanvasHost');
+  if (typeof THREE === 'undefined') return;
+
+  fabScene = new THREE.Scene();
+  const w = host.clientWidth || 600, h = host.clientHeight || 400;
+  fabCam3D = new THREE.PerspectiveCamera(45, w / h, 0.1, 100);
+  fabCam3D.position.set(7, 6, 8);
+
+  const aspect = w / h, d = 6;
+  fabCam2D = new THREE.OrthographicCamera(-d * aspect, d * aspect, d, -d, 0.1, 100);
+  fabCam2D.position.set(0, 14, 0);
+  fabCam2D.lookAt(0, 0, 0);
+  fabActiveCam = fabCam3D;
+
+  fabRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  fabRenderer.setSize(w, h);
+  host.appendChild(fabRenderer.domElement);
+
+  fabControls = new THREE.OrbitControls(fabCam3D, fabRenderer.domElement);
+  fabControls.enableDamping = true;
+
+  fabScene.add(new THREE.AmbientLight(0xffffff, 0.7));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8);
+  dl.position.set(8, 12, 6);
+  fabScene.add(dl);
+  fabScene.add(new THREE.GridHelper(16, 16, 0x38bdf8, 0x1e293b));
+
+  const mkPart = (name, geo, color, pos) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.4 }));
+    m.position.set(...pos);
+    fabScene.add(m);
+    fabParts[name] = m;
+  };
+  mkPart('base', new THREE.BoxGeometry(4, 0.4, 3), '#334155', [0, 0.2, 0]);
+  mkPart('chamber', new THREE.BoxGeometry(3.4, 1.6, 2.4), '#0284c7', [0, 1.2, 0]);
+  mkPart('lid', new THREE.BoxGeometry(3.6, 0.2, 2.6), '#f59e0b', [0, 2.15, 0]);
+  mkPart('sensor', new THREE.CylinderGeometry(0.35, 0.35, 0.6, 16), '#10b981', [1.4, 2.55, 0.8]);
+
+  fabResize = () => {
+    if (!host.clientWidth || !host.clientHeight) return;
+    const nw = host.clientWidth, nh = host.clientHeight;
+    fabCam3D.aspect = nw / nh;
+    fabCam3D.updateProjectionMatrix();
+    const na = nw / nh;
+    fabCam2D.left = -6 * na; fabCam2D.right = 6 * na;
+    fabCam2D.updateProjectionMatrix();
+    fabRenderer.setSize(nw, nh);
+  };
+  window.addEventListener('resize', fabResize);
+
+  (function animate() {
+    requestAnimationFrame(animate);
+    if (currentMode === 'fab') {
+      if (fabActiveCam === fabCam3D) fabControls.update();
+      fabRenderer.render(fabScene, fabActiveCam);
+      updateFabPins();
+    }
+  })();
+}
+
+function setFabView(v) {
+  fabActiveCam = (v === '2d') ? fabCam2D : fabCam3D;
+  document.getElementById('btnFab3D').classList.toggle('btn-primary', v === '3d');
+  document.getElementById('btnFab2D').classList.toggle('btn-primary', v === '2d');
+}
+
+function updateFabPins() {
+  const layer = document.getElementById('fabPinLayer');
+  const host = document.getElementById('fabCanvasHost');
+  const w = host.clientWidth, h = host.clientHeight;
+  if (!w || !h) return;
+  if (layer.children.length !== fabPins.length) {
+    layer.innerHTML = '';
+    fabPins.forEach((p) => {
+      const el = document.createElement('div');
+      el.className = 'callout-pin';
+      el.textContent = p.label;
+      el.onclick = () => {
+        const nl = prompt('Edit part label:', p.label);
+        if (nl) {
+          p.label = nl; el.textContent = nl;
+          publishState('fab', { script: document.getElementById('fabScriptInput').value, pins: fabPins });
+        }
+      };
+      layer.appendChild(el);
+    });
+  }
+  fabPins.forEach((p, idx) => {
+    const obj = fabParts[p.part];
+    if (!obj || !layer.children[idx]) return;
+    const vec = obj.position.clone().project(fabActiveCam);
+    layer.children[idx].style.left = ((vec.x * 0.5 + 0.5) * w) + 'px';
+    layer.children[idx].style.top = ((-vec.y * 0.5 + 0.5) * h) + 'px';
+  });
+}
+
+function addFabPin() {
+  const part = prompt('Attach pin to part (base, chamber, lid, sensor):', 'chamber');
+  if (!part || !fabParts[part]) return alert('Unknown part name.');
+  const label = prompt('Label text:', 'E. Airflow Vent');
+  if (!label) return;
+  fabPins.push({ part, label });
+  publishState('fab', { script: document.getElementById('fabScriptInput').value, pins: fabPins });
+}
+
+function logFab(msg) {
+  const box = document.getElementById('fabLog');
+  box.innerHTML += `<div>&gt; ${msg}</div>`;
+  box.scrollTop = box.scrollHeight;
+}
+
+function tweenProp(duration, fn) {
+  return new Promise(resolve => {
+    const start = performance.now();
+    function step(now) {
+      if (!fabRunning) return resolve();
+      const t = Math.min(1, (now - start) / Math.max(1, duration));
+      fn(t);
+      if (t < 1) requestAnimationFrame(step); else resolve();
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+async function execFabLines(lines, selRef) {
+  for (let i = 0; i < lines.length; i++) {
+    if (!fabRunning) return;
+    const raw = lines[i].trim();
+    if (!raw || raw.startsWith('#')) continue;
+    const tok = raw.split(/\s+/);
+    const cmd = tok[0].toUpperCase();
+
+    if (cmd === 'LOOP') {
+      const count = parseInt(tok[1]) || 1;
+      const block = [];
+      let depth = 1;
+      while (++i < lines.length) {
+        const l = lines[i].trim();
+        if (l.toUpperCase().startsWith('LOOP')) depth++;
+        else if (l.toUpperCase() === 'END') { depth--; if (depth === 0) break; }
+        block.push(lines[i]);
+      }
+      for (let c = 0; c < count; c++) {
+        if (!fabRunning) return;
+        await execFabLines(block, selRef);
+      }
+    } else if (cmd === 'SELECT') {
+      selRef.part = fabParts[tok[1]];
+      logFab(`SELECT ${tok[1]}`);
+    } else if (cmd === 'WAIT') {
+      await new Promise(r => setTimeout(r, parseInt(tok[1]) || 300));
+    } else if (cmd === 'COLOR' && selRef.part) {
+      selRef.part.material.color.set(tok[1]);
+      logFab(`COLOR ${tok[1]}`);
+    } else if (cmd === 'MOVE' && selRef.part) {
+      const dx = parseFloat(tok[1])||0, dy = parseFloat(tok[2])||0, dz = parseFloat(tok[3])||0, ms = parseInt(tok[4])||500;
+      const sx = selRef.part.position.x, sy = selRef.part.position.y, sz = selRef.part.position.z;
+      await tweenProp(ms, t => selRef.part.position.set(sx + dx*t, sy + dy*t, sz + dz*t));
+    } else if (cmd === 'ROTATE' && selRef.part) {
+      const rx = (parseFloat(tok[1])||0)*Math.PI/180, ry = (parseFloat(tok[2])||0)*Math.PI/180, rz = (parseFloat(tok[3])||0)*Math.PI/180, ms = parseInt(tok[4])||500;
+      const sx = selRef.part.rotation.x, sy = selRef.part.rotation.y, sz = selRef.part.rotation.z;
+      await tweenProp(ms, t => selRef.part.rotation.set(sx + rx*t, sy + ry*t, sz + rz*t));
+    } else if (cmd === 'SCALE' && selRef.part) {
+      const tx = parseFloat(tok[1])||1, ty = parseFloat(tok[2])||1, tz = parseFloat(tok[3])||1, ms = parseInt(tok[4])||400;
+      const sx = selRef.part.scale.x, sy = selRef.part.scale.y, sz = selRef.part.scale.z;
+      await tweenProp(ms, t => selRef.part.scale.set(sx + (tx-sx)*t, sy + (ty-sy)*t, sz + (tz-sz)*t));
+    }
+  }
+}
+
+async function runFabScript() {
+  fabRunning = true;
+  document.getElementById('fabLog').innerHTML = '';
+  logFab('Running FAB-SCRIPT...');
+  const lines = document.getElementById('fabScriptInput').value.split('\n');
+  await execFabLines(lines, { part: fabParts.base });
+  if (fabRunning) logFab('Animation complete.');
+  fabRunning = false;
+}
+function stopFabScript() { fabRunning = false; logFab('Stopped.'); }
+function openManualModal() {
+  openModal('FAB-SCRIPT v1.0 — Animation Coding Manual', `
+    <p>Write sequential commands to animate your 2D/3D prototype assembly. Available part IDs: <code>base</code>, <code>chamber</code>, <code>lid</code>, <code>sensor</code>.</p>
+    <pre>SELECT &lt;part&gt;            # Target a 3D component
+MOVE &lt;dx&gt; &lt;dy&gt; &lt;dz&gt; &lt;ms&gt; # Translate relative units over ms
+ROTATE &lt;rx&gt; &lt;ry&gt; &lt;rz&gt; &lt;ms&gt; # Rotate degrees over ms
+SCALE &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;ms&gt;   # Scale to target multiplier
+COLOR &lt;#hex&gt;             # Change material color
+WAIT &lt;ms&gt;                # Pause execution
+LOOP &lt;n&gt; ... END         # Repeat block n times</pre>
+  `);
+}
+
+// =========================================================================
+// MODE 4: MIND-MAP & MAGAZINE CUT-OUT COLLAGE (DATA-DRIVEN FOR LIVE SYNC)
+// =========================================================================
+let mmData = {
+  root: 'Solar Rice Dryer',
+  nodes: ['Transparent Lid', 'Airflow Vents', 'Stackable Trays', 'Per-Sack Rental', 'Rain Cover']
+};
+let cutoutItems = [
+  { id: 'c1', kind: 'clip', clipKey: 'solar', x: 50, y: 45 },
+  { id: 'c2', kind: 'clip', clipKey: 'box', x: 195, y: 85 }
+];
+let selectedCutoutId = null;
+
+const CLIP_MAP = {
+  solar: { icon: '☀️', title: 'Solar Panel', sub: 'Existing 12V PV' },
+  sensor: { icon: '📡', title: 'ESP32 Sensor', sub: 'Off-the-shelf IoT' },
+  valve: { icon: '🔧', title: 'PVC Valve', sub: 'Hardware Store' },
+  screen: { icon: '📱', title: 'Mobile UI', sub: 'SMS / Web App' },
+  box: { icon: '📦', title: 'Carton Body', sub: 'Repurposed Box' },
+  battery: { icon: '🔋', title: 'Li-Ion Pack', sub: 'Powerbank 5V' }
+};
+
+function syncCollage() { publishState('collage', { mm: mmData, items: cutoutItems }, 120); }
+
+function renderMindMap() {
+  const svg = document.getElementById('mindmapSvg');
+  const w = svg.clientWidth || 320, h = svg.clientHeight || 360;
+  const cx = w / 2, cy = h / 2;
+  let html = '';
+  const r = Math.min(w, h) * 0.34;
+  mmData.nodes.forEach((label, i) => {
+    const ang = (i / Math.max(1, mmData.nodes.length)) * Math.PI * 2 - Math.PI / 2;
+    const nx = cx + Math.cos(ang) * r;
+    const ny = cy + Math.sin(ang) * r;
+    html += `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    html += `<g style="cursor:pointer" onclick="addStickyNote('${label.replace(/'/g,"")}')">
+      <rect x="${nx-54}" y="${ny-14}" width="108" height="28" rx="14" fill="#121f36" stroke="#38bdf8"/>
+      <text x="${nx}" y="${ny+4}" fill="#e2e8f0" font-size="10" font-weight="700" text-anchor="middle">${escapeHtml(label.slice(0,16))}</text>
+    </g>`;
+  });
+  html += `<circle cx="${cx}" cy="${cy}" r="42" fill="#0284c7" stroke="#bae6fd" stroke-width="2"/>`;
+  html += `<text x="${cx}" y="${cy+4}" fill="#fff" font-size="10" font-weight="800" text-anchor="middle">${escapeHtml(mmData.root.slice(0,14))}</text>`;
+  svg.innerHTML = html;
+}
+function addMindNode() {
+  const inp = document.getElementById('mmInput');
+  if (!inp.value.trim()) return;
+  mmData.nodes.push(inp.value.trim());
+  inp.value = '';
+  renderMindMap();
+  syncCollage();
+}
+
+function renderCorkboard() {
+  const board = document.getElementById('corkboard');
+  board.innerHTML = '';
+  cutoutItems.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'cutout-item' + (item.id === selectedCutoutId ? ' selected' : '');
+    div.style.left = item.x + 'px';
+    div.style.top = item.y + 'px';
+    if (item.kind === 'clip') {
+      const d = CLIP_MAP[item.clipKey] || CLIP_MAP.box;
+      div.innerHTML = `<div class="cutout-tape"></div><div class="cutout-paper"><div style="font-size:32px;">${d.icon}</div><strong style="font-size:11px;">${d.title}</strong><div style="font-size:9px;color:#64748b;">${d.sub}</div></div>`;
+    } else if (item.kind === 'note') {
+      div.innerHTML = `<div class="cutout-note">${escapeHtml(item.text)}</div>`;
+    } else if (item.kind === 'img') {
+      div.innerHTML = `<div class="cutout-tape"></div><div class="cutout-paper"><img src="${item.src}" style="max-width:140px;max-height:140px;display:block;"/></div>`;
+    }
+    let ox = 0, oy = 0, dragging = false;
+    div.addEventListener('pointerdown', (e) => {
+      selectedCutoutId = item.id;
+      document.querySelectorAll('.cutout-item').forEach(c => c.classList.remove('selected'));
+      div.classList.add('selected');
+      div.style.zIndex = Date.now() % 10000;
+      dragging = true;
+      ox = e.clientX - div.offsetLeft;
+      oy = e.clientY - div.offsetTop;
+      div.setPointerCapture(e.pointerId);
+    });
+    div.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      item.x = Math.round(e.clientX - ox);
+      item.y = Math.round(e.clientY - oy);
+      div.style.left = item.x + 'px';
+      div.style.top = item.y + 'px';
+    });
+    div.addEventListener('pointerup', () => {
+      if (dragging) { dragging = false; syncCollage(); }
+    });
+    board.appendChild(div);
+  });
+}
+
+function addPresetClipping(type) {
+  cutoutItems.push({ id: 'c' + Date.now(), kind: 'clip', clipKey: type, x: 40 + Math.round(Math.random()*160), y: 40 + Math.round(Math.random()*120) });
+  renderCorkboard();
+  syncCollage();
+}
+function addStickyNote(text) {
+  const val = text || prompt('Sticky note text:', 'Combine Solar + Recycled Drum');
+  if (!val) return;
+  cutoutItems.push({ id: 'n' + Date.now(), kind: 'note', text: val, x: 60 + Math.round(Math.random()*160), y: 60 + Math.round(Math.random()*120) });
+  renderCorkboard();
+  syncCollage();
+}
+document.getElementById('collageUpload').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  compressImageFile(file, 360, (dataUrl) => {
+    cutoutItems.push({ id: 'i' + Date.now(), kind: 'img', src: dataUrl, x: 60, y: 60 });
+    renderCorkboard();
+    syncCollage();
+  });
+});
+function deleteSelectedCutout() {
+  if (!selectedCutoutId) return;
+  cutoutItems = cutoutItems.filter(c => c.id !== selectedCutoutId);
+  selectedCutoutId = null;
+  renderCorkboard();
+  syncCollage();
+}
+
+// =========================================================================
+// MODE 5: REELS / SHORTS STORYBOARD & SKIT + WEB AUDIO SFX
+// =========================================================================
+let reelScenes = [
+  { text: 'HOOK: Meet Mang Juan—losing 20% of his harvest when sudden rain hits the road.', icon: '🌧️', img: null, anim: 'anim-zoom', style: 'st-yellow', pos: 'pos-bottom', dur: 3, sfx: 'alert' },
+  { text: 'DEMO: Our ₱50/sack foldable solar dryer sets up in 2 minutes—zero highway drying.', icon: '☀️', img: null, anim: 'anim-pan', style: 'st-neon', pos: 'pos-center', dur: 3, sfx: 'whoosh' },
+  { text: 'CTA: Tap the link to reserve a ₱50 drying slot this harvest season!', icon: '🚀', img: null, anim: 'anim-pulse', style: 'st-yellow', pos: 'pos-bottom', dur: 3, sfx: 'ding' }
+];
+let curSceneIdx = 0;
+let reelTimer = null;
+
+function renderReelStrip() {
+  const strip = document.getElementById('reelStrip');
+  strip.innerHTML = '';
+  reelScenes.forEach((s, i) => {
+    const c = document.createElement('div');
+    c.className = 'scene-chip' + (i === curSceneIdx ? ' active' : '');
+    c.textContent = `${i+1}. ${s.icon} (${s.dur}s)`;
+    c.onclick = () => { curSceneIdx = i; loadSceneToUI(); };
+    strip.appendChild(c);
+  });
+}
+
+function loadSceneToUI() {
+  const s = reelScenes[curSceneIdx] || reelScenes[0];
+  document.getElementById('reelSceneNum').textContent = `Scene ${curSceneIdx + 1} / ${reelScenes.length}`;
+  document.getElementById('reelText').value = s.text;
+  document.getElementById('reelIcon').value = s.icon;
+  document.getElementById('reelAnim').value = s.anim;
+  document.getElementById('reelStyle').value = s.style;
+  document.getElementById('reelPos').value = s.pos;
+  document.getElementById('reelDur').value = s.dur;
+  document.getElementById('reelDurVal').textContent = s.dur;
+  document.getElementById('reelSfx').value = s.sfx;
+
+  const bg = document.getElementById('reelBg');
+  bg.className = 'reel-bg ' + s.anim;
+  if (s.img) { bg.style.backgroundImage = `url(${s.img})`; bg.textContent = ''; }
+  else { bg.style.backgroundImage = 'linear-gradient(160deg, #0f172a 0%, #1e3a5f 100%)'; bg.textContent = s.icon; }
+
+  const sub = document.getElementById('reelSub');
+  sub.className = `reel-sub ${s.pos} ${s.style}`;
+  sub.textContent = s.text;
+  renderReelStrip();
+}
+
+function updateCurrentScene() {
+  const s = reelScenes[curSceneIdx];
+  s.text = document.getElementById('reelText').value;
+  s.icon = document.getElementById('reelIcon').value;
+  s.anim = document.getElementById('reelAnim').value;
+  s.style = document.getElementById('reelStyle').value;
+  s.pos = document.getElementById('reelPos').value;
+  s.dur = parseInt(document.getElementById('reelDur').value) || 3;
+  s.sfx = document.getElementById('reelSfx').value;
+  loadSceneToUI();
+  publishState('reels', reelScenes, 250);
+}
+
+document.getElementById('reelImgUpload').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  compressImageFile(f, 420, (dataUrl) => {
+    reelScenes[curSceneIdx].img = dataUrl;
+    loadSceneToUI();
+    publishState('reels', reelScenes, 150);
+  });
+});
+
+function addReelScene() {
+  reelScenes.push({ text: 'New Scene Caption...', icon: '🛠️', img: null, anim: 'anim-zoom', style: 'st-classic', pos: 'pos-bottom', dur: 3, sfx: 'pop' });
+  curSceneIdx = reelScenes.length - 1;
+  loadSceneToUI();
+  publishState('reels', reelScenes, 100);
+}
+function deleteReelScene() {
+  if (reelScenes.length <= 1) return;
+  reelScenes.splice(curSceneIdx, 1);
+  curSceneIdx = Math.max(0, curSceneIdx - 1);
+  loadSceneToUI();
+  publishState('reels', reelScenes, 100);
+}
+
+function togglePlayReel() {
+  const btn = document.getElementById('btnPlayReel');
+  if (reelTimer) { clearTimeout(reelTimer); reelTimer = null; btn.textContent = '▶ Play Reel'; return; }
+  btn.textContent = '■ Stop Reel';
+  curSceneIdx = 0;
+  function playNext() {
+    loadSceneToUI();
+    playSfx(reelScenes[curSceneIdx].sfx);
+    reelTimer = setTimeout(() => {
+      curSceneIdx++;
+      if (curSceneIdx >= reelScenes.length) { curSceneIdx = 0; reelTimer = null; btn.textContent = '▶ Play Reel'; loadSceneToUI(); }
+      else playNext();
+    }, (reelScenes[curSceneIdx].dur || 3) * 1000);
+  }
+  playNext();
+}
+
+function playSfx(type) {
+  if (!type || type === 'none') return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  const ctx = new AC();
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.connect(gain); gain.connect(ctx.destination);
+  const t = ctx.currentTime;
+  if (type === 'pop') {
+    osc.frequency.setValueAtTime(300, t); osc.frequency.exponentialRampToValueAtTime(60, t + 0.12);
+    gain.gain.setValueAtTime(0.3, t); gain.gain.exponentialRampToValueAtTime(0.01, t + 0.12);
+    osc.start(t); osc.stop(t + 0.13);
+  } else if (type === 'ding') {
+    osc.type = 'sine'; osc.frequency.setValueAtTime(880, t); osc.frequency.setValueAtTime(1320, t + 0.08);
+    gain.gain.setValueAtTime(0.25, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    osc.start(t); osc.stop(t + 0.46);
+  } else if (type === 'alert') {
+    osc.type = 'sawtooth'; osc.frequency.setValueAtTime(620, t); osc.frequency.linearRampToValueAtTime(420, t + 0.3);
+    gain.gain.setValueAtTime(0.18, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    osc.start(t); osc.stop(t + 0.36);
+  } else if (type === 'whoosh') {
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(140, t); osc.frequency.exponentialRampToValueAtTime(680, t + 0.25);
+    gain.gain.setValueAtTime(0.2, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    osc.start(t); osc.stop(t + 0.3);
+  } else if (type === 'beat') {
+    osc.type = 'sine'; osc.frequency.setValueAtTime(110, t); osc.frequency.exponentialRampToValueAtTime(45, t + 0.2);
+    gain.gain.setValueAtTime(0.35, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    osc.start(t); osc.stop(t + 0.26);
+  }
+}
+
+// =========================================================================
+// MODE 6: 2D TECHNICAL DRAFT & QUANTIFIED BOM
+// =========================================================================
+let draftTool = 'line';
+let draftShapes = [];
+let draftDrawing = false;
+let draftStart = null;
+let bomItems = [];
+
+const dCanvas = document.getElementById('draftCanvas');
+const dCtx = dCanvas.getContext('2d');
+
+function syncBom() {
+  publishState('bom', { prog: currentProg, shapes: draftShapes, bom: bomItems, mo1: mo1Meta }, 150);
+}
+function setDraftTool(t) {
+  draftTool = t;
+  document.querySelectorAll('[data-dtool]').forEach(b => b.classList.toggle('btn-primary', b.dataset.dtool === t));
+}
+function resizeDraftCanvas() {
+  const wrap = dCanvas.parentElement;
+  dCanvas.width = wrap.clientWidth || 600;
+  dCanvas.height = wrap.clientHeight || 400;
+  redrawDraft();
+}
+function snap(v) { return Math.round(v / 20) * 20; }
+
+function redrawDraft(preview = null) {
+  const w = dCanvas.width, h = dCanvas.height;
+  dCtx.fillStyle = '#071224';
+  dCtx.fillRect(0, 0, w, h);
+  dCtx.strokeStyle = 'rgba(56,189,248,0.12)';
+  dCtx.lineWidth = 1;
+  for (let x = 0; x < w; x += 20) { dCtx.beginPath(); dCtx.moveTo(x, 0); dCtx.lineTo(x, h); dCtx.stroke(); }
+  for (let y = 0; y < h; y += 20) { dCtx.beginPath(); dCtx.moveTo(0, y); dCtx.lineTo(w, y); dCtx.stroke(); }
+
+  const all = preview ? [...draftShapes, preview] : draftShapes;
+  all.forEach(s => {
+    dCtx.strokeStyle = s.type === 'dim' ? '#f59e0b' : '#38bdf8';
+    dCtx.fillStyle = '#e2e8f0';
+    dCtx.lineWidth = 2;
+    if (s.type === 'line' || s.type === 'dim') {
+      dCtx.beginPath(); dCtx.moveTo(s.x1, s.y1); dCtx.lineTo(s.x2, s.y2); dCtx.stroke();
+      if (s.type === 'dim') {
+        const cm = (Math.hypot(s.x2 - s.x1, s.y2 - s.y1) / 20 * 5).toFixed(1);
+        dCtx.fillStyle = '#fcd34d'; dCtx.font = 'bold 11px monospace';
+        dCtx.fillText(`${cm} cm`, (s.x1 + s.x2) / 2 + 6, (s.y1 + s.y2) / 2 - 6);
+      }
+    } else if (s.type === 'rect') {
+      dCtx.strokeRect(s.x1, s.y1, s.x2 - s.x1, s.y2 - s.y1);
+    } else if (s.type === 'circle') {
+      const r = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+      dCtx.beginPath(); dCtx.arc(s.x1, s.y1, r, 0, Math.PI * 2); dCtx.stroke();
+    } else if (s.type === 'text') {
+      dCtx.font = 'bold 12px sans-serif'; dCtx.fillText(s.label, s.x1, s.y1);
+    }
+  });
+}
+
+dCanvas.addEventListener('pointerdown', (e) => {
+  const r = dCanvas.getBoundingClientRect();
+  const x = snap(e.clientX - r.left), y = snap(e.clientY - r.top);
+  if (draftTool === 'text') {
+    const label = prompt('Enter callout label:', 'Air Intake 15cm');
+    if (label) { draftShapes.push({ type: 'text', x1: x, y1: y, label }); redrawDraft(); syncBom(); }
+    return;
+  }
+  draftDrawing = true; draftStart = { x, y };
+});
+dCanvas.addEventListener('pointermove', (e) => {
+  if (!draftDrawing) return;
+  const r = dCanvas.getBoundingClientRect();
+  redrawDraft({ type: draftTool, x1: draftStart.x, y1: draftStart.y, x2: snap(e.clientX - r.left), y2: snap(e.clientY - r.top) });
+});
+dCanvas.addEventListener('pointerup', (e) => {
+  if (!draftDrawing) return;
+  draftDrawing = false;
+  const r = dCanvas.getBoundingClientRect();
+  draftShapes.push({ type: draftTool, x1: draftStart.x, y1: draftStart.y, x2: snap(e.clientX - r.left), y2: snap(e.clientY - r.top) });
+  redrawDraft();
+  syncBom();
+});
+function undoDraft() { draftShapes.pop(); redrawDraft(); syncBom(); }
+function clearDraft() { draftShapes = []; redrawDraft(); syncBom(); }
+function exportDraftPng() {
+  const a = document.createElement('a');
+  a.download = 'technical_draft_2d.png';
+  a.href = dCanvas.toDataURL('image/png');
+  a.click();
+}
+
+function renderBom() {
+  const tbody = document.getElementById('bomTbody');
+  tbody.innerHTML = '';
+  let total = 0;
+  bomItems.forEach((b, i) => {
+    const sub = (Number(b.qty) || 0) * (Number(b.price) || 0);
+    total += sub;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" value="${escapeHtml(b.item)}" oninput="bomItems[${i}].item=this.value;syncBom()"/></td>
+      <td><input type="number" min="1" value="${b.qty}" oninput="bomItems[${i}].qty=Number(this.value);renderBom();syncBom()"/></td>
+      <td><input type="number" min="0" value="${b.price}" oninput="bomItems[${i}].price=Number(this.value);renderBom();syncBom()"/></td>
+      <td style="font-family:var(--mono);font-weight:700;">₱${sub.toFixed(0)}</td>
+      <td><button class="btn btn-sm btn-red" onclick="bomItems.splice(${i},1);renderBom();syncBom()">×</button></td>`;
+    tbody.appendChild(tr);
+  });
+  document.getElementById('bomTotalTxt').textContent = `₱${total.toFixed(2)}`;
+  const st = document.getElementById('budgetStatus');
+  if (total <= 500) { st.textContent = 'UNDER ₱500'; st.className = 'cap-badge'; }
+  else if (total <= 1500) { st.textContent = 'MID-FI COST'; st.className = 'cap-badge warn'; }
+  else { st.textContent = 'OVER BUDGET'; st.className = 'cap-badge full'; }
+}
+function addBomRow() { bomItems.push({ item: 'New Material / Part', qty: 1, price: 50 }); renderBom(); syncBom(); }
+function exportBomCsv() {
+  let csv = 'Item,Quantity,Unit Price (PHP),Subtotal (PHP)\n';
+  bomItems.forEach(b => { csv += `"${b.item}",${b.qty},${b.price},${(b.qty*b.price).toFixed(2)}\n`; });
+  downloadFile('prototype_bom.csv', csv, 'text/csv');
+}
+
+// =========================================================================
+// MO1 EXPORT & MODAL HELPERS
+// =========================================================================
+function openModal(title, html) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = html;
+  document.getElementById('modalBg').classList.add('open');
+}
+function closeModal() { document.getElementById('modalBg').classList.remove('open'); }
+
+function buildMo1Markdown() {
+  const p = PROGRAMS[currentProg];
+  const bomTotal = bomItems.reduce((s, b) => s + b.qty * b.price, 0);
+  const bomList = bomItems.map(b => `- ${b.item}: ${b.qty} × ₱${b.price} = ₱${b.qty*b.price}`).join('\n');
+  const scriptList = reelScenes.map((s, i) => `${i+1}. [${s.dur}s | ${s.sfx}] ${s.text}`).join('\n');
+  return `# MO1 Pretotype & Prototype Evidence Pack
+**Team / Room:** ${mo1Meta.teamName || roomCode || 'Solo'}
+**Program Track:** ${currentProg} — ${p.name}
+**Target User:** ${p.user}
+**AT5 #1 Risk Tested:** ${mo1Meta.risk || '(Fill in your #1 Risk)'}
+**XYZ Hypothesis:** ${mo1Meta.xyz || 'At least X% of Y will Z'}
+**Iteration Verdict:** ${mo1Meta.decision}
+
+## 1. Physical Sandbox (Lego + Labo)
+- Total Pieces Used: ${legoPieces.length} / ${MAX_PIECES}
+
+## 2. Mind-Map Attributes & Collage
+- Central Concept: ${mmData.root}
+- Attributes: ${mmData.nodes.join(', ')}
+- Cut-Out Board Items: ${cutoutItems.length}
+
+## 3. Reels / Shorts Skit Script
+${scriptList}
+
+## 4. Quantified Bill of Materials (Total: ₱${bomTotal.toFixed(2)})
+${bomList}
+
+## 5. FAB-SCRIPT Animation Logic
+\`\`\`
+${document.getElementById('fabScriptInput').value}
+\`\`\`
+`;
+}
+
+function updateMo1Field(key, val) {
+  mo1Meta[key] = val;
+  document.getElementById('mo1Pre').textContent = buildMo1Markdown();
+  syncBom();
+}
+
+function openMo1Modal() {
+  openModal('MO1 Presentation Evidence Pack (Live Synced)', `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+      <div>
+        <label style="font-size:10px;color:var(--muted);">Team Name &amp; Section</label>
+        <input type="text" value="${escapeHtml(mo1Meta.teamName)}" placeholder="e.g. Team 3 - ENTECH30" oninput="updateMo1Field('teamName',this.value)"/>
+      </div>
+      <div>
+        <label style="font-size:10px;color:var(--muted);">AT5 #1 Risk Tested</label>
+        <input type="text" value="${escapeHtml(mo1Meta.risk)}" placeholder="e.g. Will farmers pay ₱50/sack?" oninput="updateMo1Field('risk',this.value)"/>
+      </div>
+      <div>
+        <label style="font-size:10px;color:var(--muted);">XYZ Hypothesis</label>
+        <input type="text" value="${escapeHtml(mo1Meta.xyz)}" placeholder="At least 25% of farmers will reserve..." oninput="updateMo1Field('xyz',this.value)"/>
+      </div>
+      <div>
+        <label style="font-size:10px;color:var(--muted);">Keep / Change / Drop Verdict</label>
+        <input type="text" value="${escapeHtml(mo1Meta.decision)}" oninput="updateMo1Field('decision',this.value)"/>
+      </div>
+    </div>
+    <pre id="mo1Pre">${escapeHtml(buildMo1Markdown())}</pre>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+      <button class="btn btn-primary" onclick="downloadFile('MO1_Evidence_Pack.md', buildMo1Markdown(), 'text/markdown')">Download .MD</button>
+      <button class="btn btn-green" onclick="navigator.clipboard.writeText(buildMo1Markdown());showToast('MO1 Pack copied!')">Copy Markdown</button>
+      <button class="btn btn-amber" onclick="exportProjectJson()">Save Full .JSON Backup</button>
+    </div>
+  `);
+}
+document.getElementById('btnExportMO1').onclick = openMo1Modal;
+
+function downloadFile(name, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+}
+
+// BOOTSTRAP ALL STUDIOS
+window.addEventListener('DOMContentLoaded', () => {
+  loadProgramDefaults();
+  initLegoStudio();
+  initFabStudio();
+
+  const saved = localStorage.getItem('tpf_v2_project');
+  if (saved) {
+    try { loadFullProjectObj(JSON.parse(saved)); } catch (e) { loadLegoPreset(true); }
+  } else {
+    loadLegoPreset(true);
+  }
+
+  renderUiPreview(false);
+  renderCorkboard();
+  loadSceneToUI();
+  resizeDraftCanvas();
+
+  // Pre-fill Collab fields & check ?room= invite link
+  document.getElementById('collabNameInput').value = myName;
+  const params = new URLSearchParams(location.search);
+  const urlRoom = params.get('room');
+  if (urlRoom) {
+    document.getElementById('collabRoomInput').value = urlRoom.toUpperCase();
+    document.getElementById('collabDrawer').classList.add('open');
+  } else if (localStorage.getItem('tpf_last_room')) {
+    document.getElementById('collabRoomInput').value = localStorage.getItem('tpf_last_room');
+  }
+});
+</script>
+</body>
+</html>
